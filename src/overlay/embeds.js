@@ -30,6 +30,8 @@ function youTubeProtocol(send, on) {
       } else if (event === 'onError') {
         on.failed(info);
       } else {
+        if (info?.duration) on.time(info.currentTime, info.duration);
+        else if (info?.currentTime !== undefined) on.time(info.currentTime);
         const next = event === 'onStateChange' ? info : info?.playerState;
         if (next === undefined || next === state) return;
         state = next;
@@ -59,6 +61,8 @@ function tikTokProtocol(send, on) {
         if (value === 0) on.ended();
         else if (value === 1) on.playing();
         else if (value === 3) on.buffering();
+      } else if (type === 'onCurrentTime') {
+        on.time(value.currentTime, value.duration);
       } else if (type === 'onPlayerError') {
         on.failed(value);
       }
@@ -68,7 +72,7 @@ function tikTokProtocol(send, on) {
   };
 }
 
-/** Relie un lecteur intégré aux rappels `on` : ready, playing, buffering, ended, failed. */
+/** Relie un lecteur intégré aux rappels `on` : ready, playing, time, buffering, ended, failed. */
 function createEmbedPlayer(site, iframe, on) {
   const send = (message) => iframe.contentWindow?.postMessage(message, '*');
   const protocol = (site === 'youtube' ? youTubeProtocol : tikTokProtocol)(send, on);

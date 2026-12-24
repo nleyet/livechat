@@ -11,7 +11,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -31,6 +31,13 @@ jobs:
           Write-Host "Installé dans $($exe.FullName)"
           node test/e2e/packaged.js $exe.FullName
           exit $LASTEXITCODE
+      - name: Vérifier une vraie mise à jour automatique
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter LiveChat.exe | Select-Object -First 1
+          node test/e2e/update.js $exe.FullName dist-next
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: LiveChat-Setup
@@ -46,5 +53,5 @@ jobs:
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "$tag est déjà publiée."
           else
-            gh release create "$tag" dist/LiveChat-Setup-*.exe --target "$GITHUB_SHA" --title "LiveChat $tag" --generate-notes
+            gh release create "$tag" dist/LiveChat-Setup-*.exe dist/LiveChat-Setup-*.exe.blockmap dist/latest.yml --target "$GITHUB_SHA" --title "LiveChat $tag" --generate-notes
           fi

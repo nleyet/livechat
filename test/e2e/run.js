@@ -48,7 +48,8 @@ async function main() {
     '/broken.mp4': { type: 'video/mp4', body: Buffer.from('pas une vidéo') },
   }));
   files['/links/tweet/tweet-result'] = { type: 'application/json', body: Buffer.from(JSON.stringify({
-    __typename: 'Tweet', text: 'Un tweet drôle https://t.co/x', mediaDetails: [
+    __typename: 'Tweet', text: `Un tweet drôle. ${'Et vraiment très long, pour voir. '.repeat(8)}https://t.co/x`,
+    user: { name: 'Alice', screen_name: 'alice', profile_image_url_https: `${discord.origin}/icon.png` }, mediaDetails: [
       { type: 'video', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 1, url: `${discord.origin}/tall.mp4` }] } },
     ],
   })) };
@@ -106,6 +107,11 @@ async function main() {
     discord.post({ channel: discord.OTHER, attachments: [file('tall.mp4', 'video/mp4')] });
     await sleep(500);
     assert.equal(await video(), null, "un autre salon ne doit rien afficher");
+    discord.post({ attachments: [file('tall.mp4', 'video/mp4')], author: { id: '100000000000000009', username: 'robot', discriminator: '0', avatar: null, bot: true } });
+    discord.post({ attachments: [file('tall.mp4', 'video/mp4')], webhook_id: '100000000000000009' });
+    discord.post({ content: 'juste du texte' });
+    await sleep(500);
+    assert.equal(await visible(), false, 'ni bots, ni webhooks, ni texte seul par défaut');
     discord.post({ content: 'mdr regardez ça', attachments: [file('large.mp4', 'video/mp4'), file('icon.png', 'image/png')] });
     await until('vidéo en lecture, au volume réglé', async () => {
       const v = await video();
@@ -113,6 +119,9 @@ async function main() {
     });
     assert.equal(await visible(), true);
     assert.equal(await overlay.textContent('#author'), 'Bobby');
+    assert.equal(await overlay.textContent('#waiting'), '1 en attente');
+    const progress = () => overlay.evaluate(() => Number(/scaleX\((.*)\)/.exec(document.querySelector('#progress').style.transform)?.[1]));
+    await until('barre de progression', async () => (await progress()) > 0.4);
     await shot(overlay, '3-video');
     await update({ volume: 80, imageSeconds: 1 });
     await until('volume modifié en direct', async () => Math.abs((await video())?.volume - 0.8) < 0.01);
@@ -154,9 +163,18 @@ async function main() {
       ]) : [];
     }).catch(() => []);
     await update({ volume: 35 });
-    discord.post({ content: 'https://x.com/bob/status/123' });
-    await until('tweet lu avec son texte', async () =>
-      (await video())?.time > 0.1 && (await overlay.textContent('#text')) === 'Un tweet drôle');
+    discord.post({ content: 'mon avis https://x.com/bob/status/123' });
+    await until('tweet lu, message et tweet séparés', async () =>
+      (await video())?.time > 0.1 && (await overlay.textContent('#text')) === 'mon avis'
+      && /^Un tweet drôle.*pour voir\.$/.test(await overlay.textContent('#tweet-text'))
+      && (await overlay.textContent('#tweet-handle')) === '@alice');
+    const fits = () => overlay.evaluate(() => {
+      const c = document.querySelector('#card').getBoundingClientRect();
+      const h = document.querySelector('#header');
+      return { inside: c.top >= 0 && c.bottom <= innerHeight, hidden: h.scrollHeight - h.clientHeight };
+    });
+    assert.deepEqual(await fits(), { inside: true, hidden: 0 }, 'le long tweet doit tenir en entier');
+    await shot(overlay, '9-tweet');
     await settings.click('#skip');
     discord.post({ content: 'https://youtu.be/jNQXAC9IVRw' });
     await until('YouTube : volume réglé avant la lecture', async () => {
@@ -168,6 +186,28 @@ async function main() {
     await until('TikTok : volume réglé avant la lecture', async () => (await calls()).includes('volume:0.35'));
     await shot(overlay, '8-tiktok');
     await settings.click('#skip');
+
+    console.log('Messages sans média');
+    await update({ showText: true, imageSeconds: 1 });
+    discord.post({ content: 'juste du texte' });
+    await until('message affiché', async () => (await visible()) && (await overlay.textContent('#text')) === 'juste du texte');
+    await shot(overlay, '10-texte');
+    await until('message fini tout seul', async () => !(await visible()));
+    const gif = discord.post({ content: `regarde ${discord.origin}/y` });
+    discord.post({ id: gif, event: 'MESSAGE_UPDATE', content: 'regarde', embeds: [
+      { type: 'gifv', url: 'https://tenor.com/y', video: { url: 'https://media.tenor.com/y', proxy_url: `${discord.origin}/tall.mp4` } },
+    ] });
+    await until('gif affiché', async () => (await video())?.muted === true);
+    await until('gif fini', async () => !(await visible()));
+    await sleep(3200);
+    assert.equal(await visible(), false, 'le texte du gif ne doit pas repasser tout seul');
+    discord.post({ content: 'Un roman. '.repeat(390), attachments: [file('tall.mp4', 'video/mp4')] });
+    await until('texte énorme : contenu dans l’écran, défile', async () => {
+      const { inside, hidden } = await fits();
+      return inside && hidden > 0;
+    });
+    await settings.click('#skip');
+    await update({ showText: false });
 
     await settings.check('[data-setting="paused"]');
     discord.post({ attachments: [file('tall.mp4', 'video/mp4')] });

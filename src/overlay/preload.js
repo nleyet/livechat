@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('livechat', {
   on: (channel, listener) => {
-    if (['settings', 'play', 'stop', 'preview'].includes(channel)) {
+    if (['settings', 'play', 'stop', 'preview', 'waiting'].includes(channel)) {
       ipcRenderer.on(channel, (_event, value) => listener(value));
     }
   },

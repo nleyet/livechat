@@ -65,9 +65,10 @@ function captionOf(message) {
   return (message.cleanContent || '')
     .replace(/<a?:(\w+):\d+>/g, ':$1:')
     .replace(/https?:\/\/\S+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 300);
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /**
@@ -75,10 +76,14 @@ function captionOf(message) {
  * `key` est stable entre la création du message et ses mises à jour, car
  * Discord ajoute souvent les aperçus de liens après coup.
  * Un lien Twitter, YouTube ou TikTok donne `{ link }`, à passer à `resolveLink`.
+ * Un message sans média donne un seul élément `text` ; `mayEmbed` prévient que
+ * Discord peut encore y ajouter l'aperçu d'un lien.
  */
 function extractMedia(message) {
   const base = {
+    messageId: message.id,
     author: message.member?.displayName || message.author?.displayName || '',
+    avatar: (message.member ?? message.author)?.displayAvatarURL?.({ extension: 'png', size: 128 }) ?? null,
     text: captionOf(message),
   };
   const items = [];
@@ -94,6 +99,9 @@ function extractMedia(message) {
     if (parseLink(embed.url)) continue; // déjà traité comme lien
     const found = fromEmbed(embed);
     if (found) items.push({ ...base, key: `${message.id}:e:${embed.url || found.sources[0]}`, ...found });
+  }
+  if (!items.length && base.text) {
+    items.push({ ...base, key: `${message.id}:t`, kind: 'text', sources: [], mayEmbed: /https?:\/\//.test(message.content) });
   }
   return items;
 }

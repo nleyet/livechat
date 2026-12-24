@@ -77,11 +77,27 @@ function pickVariant(variants) {
   return best?.url ?? best?.src;
 }
 
+function cleanTweet(text) {
+  return (text ?? '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function fromSyndication(tweet) {
   if (tweet?.__typename !== 'Tweet') return null;
   const media = tweet.mediaDetails?.length ? tweet.mediaDetails : (tweet.quoted_tweet?.mediaDetails ?? []);
   return {
-    text: tweet.text,
+    // Le widget coupe les très longs tweets.
+    truncated: Boolean(tweet.note_tweet),
+    tweet: {
+      name: tweet.user?.name ?? '',
+      handle: tweet.user?.screen_name ?? '',
+      avatar: tweet.user?.profile_image_url_https ?? null,
+      text: cleanTweet(tweet.text),
+    },
     media: media.map((m) =>
       m.type === 'photo'
         ? { kind: 'image', url: m.media_url_https }
@@ -94,7 +110,13 @@ function fromFxTwitter({ tweet } = {}) {
   if (!tweet) return null;
   const media = tweet.media ?? tweet.quote?.media ?? {};
   return {
-    text: tweet.text,
+    truncated: false,
+    tweet: {
+      name: tweet.author?.name ?? '',
+      handle: tweet.author?.screen_name ?? '',
+      avatar: tweet.author?.avatar_url ?? null,
+      text: cleanTweet(tweet.text),
+    },
     media: [
       ...(media.videos ?? []).map((v) => ({ kind: v.type === 'gif' ? 'loop' : 'video', url: v.url })),
       ...(media.photos ?? []).map((p) => ({ kind: 'image', url: p.url })),
@@ -116,17 +138,19 @@ async function resolveTweet({ id }, fetch, hosts) {
     // Twitter ne donne pas les tweets « sensibles » à son widget : FxTwitter, si.
     async () => fromFxTwitter(await getJson(fetch, `${hosts.tweetBackup}/i/status/${id}`)),
   ];
+  let found = null;
   for (const attempt of attempts) {
     try {
-      const tweet = await attempt();
-      if (!tweet) continue;
-      const text = (tweet.text ?? '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
-      return tweet.media.filter((m) => m.url).map((m) => ({ kind: m.kind, sources: [m.url], text }));
+      found = (await attempt()) ?? found;
+      if (found && !found.truncated) break;
     } catch (error) {
       console.error(`Tweet ${id} :`, error.message);
     }
   }
-  return [];
+  if (!found) return [];
+  const { tweet } = found;
+  const media = found.media.filter((m) => m.url).map((m) => ({ kind: m.kind, sources: [m.url], tweet }));
+  return media.length || !tweet.text ? media : [{ kind: 'text', sources: [], tweet }];
 }
 
 /* ---------- TikTok ---------- */

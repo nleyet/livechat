@@ -8,10 +8,18 @@
 </head>
 <body>
 <div id="preview" hidden>Les médias s'affichent ici</div>
-<figure id="card" hidden>
+<article id="card" hidden>
+  <header id="header">
+    <div class="who"><img id="avatar" alt=""><b id="author"></b></div>
+    <p id="text"></p>
+    <div id="tweet">
+      <div class="who"><img id="tweet-avatar" alt=""><b id="tweet-name"></b><span id="tweet-handle"></span></div>
+      <p id="tweet-text"></p>
+    </div>
+  </header>
   <div id="media"></div>
-  <figcaption id="caption"><b id="author"></b> <span id="text"></span></figcaption>
-</figure>
+  <footer id="footer"><div id="track"><div id="progress"></div></div><span id="waiting"></span></footer>
+</article>
 <script src="embeds.js"></script>
 <script src="overlay.js"></script>
 </body>

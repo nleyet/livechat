@@ -1,19 +1,18 @@
 'use strict';
 
 /**
- * Zone de l'écran réservée aux médias. Elle est carrée (dans la limite de la
- * hauteur de l'écran) pour qu'une vidéo verticale reste aussi lisible qu'une
- * vidéo horizontale ; le média est ensuite calé dans le coin choisi.
+ * Colonne de l'écran réservée à LiveChat, sur toute la hauteur : un long texte
+ * peut ainsi s'étendre sans rétrécir le média. La partie vide est transparente
+ * et laisse passer les clics ; le contenu est calé dans le coin choisi.
  */
 function overlayBounds(area, { corner, size, margin }) {
   const width = Math.min(Math.round((area.width * size) / 100), area.width - 2 * margin);
-  const height = Math.min(width, area.height - 2 * margin);
-  const [vertical, horizontal] = corner.split('-');
+  const horizontal = corner.split('-')[1];
   return {
     x: horizontal === 'left' ? area.x + margin : area.x + area.width - margin - width,
-    y: vertical === 'top' ? area.y + margin : area.y + area.height - margin - height,
+    y: area.y + margin,
     width,
-    height,
+    height: area.height - 2 * margin,
   };
 }
 

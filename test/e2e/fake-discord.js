@@ -83,7 +83,7 @@ async function startFakeDiscord(files) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
 
-  function post({ channel = CHANNEL, content = '', attachments = [], embeds = [], id, event = 'MESSAGE_CREATE' }) {
+  function post({ channel = CHANNEL, content = '', attachments = [], embeds = [], id, event = 'MESSAGE_CREATE', ...extra }) {
     const messageId = id ?? String(((BigInt(Date.now()) - 1420070400000n) << 22n) + BigInt(++messages));
     socketSend(event, {
       id: messageId, channel_id: channel, guild_id: GUILD, author: USER, content,
@@ -91,6 +91,7 @@ async function startFakeDiscord(files) {
       timestamp: new Date().toISOString(), edited_timestamp: null, tts: false, mention_everyone: false,
       mentions: [], mention_roles: [], pinned: false, type: 0, embeds,
       attachments: attachments.map((a, i) => ({ id: String(i + 1), size: 1, proxy_url: a.url, ...a })),
+      ...extra,
     });
     return messageId;
   }

@@ -9,11 +9,14 @@ const { Bot } = require('./bot');
 const { PlayQueue } = require('./queue');
 const { overlayBounds } = require('./placement');
 const { HOSTS, resolveLink } = require('./links');
+const { Updater } = require('./updater');
 
 const ASSETS = path.join(__dirname, '..', 'assets');
 const SKIP_SHORTCUT = 'Control+Alt+F10';
 const DEVELOPER_PORTAL = 'https://discord.com/developers/applications';
 const PREVIEW_MS = 1500;
+// Le temps que Discord ajoute l'aperçu d'un lien à un message.
+const EMBED_WAIT_MS = 3000;
 // Voir le salon + lire l'historique : le bot n'a besoin de rien d'autre.
 const BOT_PERMISSIONS = String((1n << 10n) | (1n << 16n));
 
@@ -25,6 +28,7 @@ if (!app.isPackaged && process.env.LIVECHAT_USER_DATA) app.setPath('userData', p
 
 let config;
 let bot;
+let updater = null;
 let tray;
 let overlay = null;
 let overlayReady = false;
@@ -32,7 +36,7 @@ let settings = null;
 let previewTimer = null;
 let quitting = false;
 
-const queue = new PlayQueue({ play: showItem, idle: hideOverlay });
+const queue = new PlayQueue({ play: showItem, idle: hideOverlay, waiting: sendWaiting });
 
 /* ---------- Fenêtre affichée par-dessus le reste ---------- */
 
@@ -71,7 +75,10 @@ function createOverlay() {
   overlay.webContents.on('did-finish-load', () => {
     overlayReady = true;
     sendOverlaySettings();
-    if (queue.current) showItem(queue.current);
+    if (queue.current) {
+      showItem(queue.current);
+      sendWaiting();
+    }
   });
   overlay.webContents.on('render-process-gone', () => {
     overlay.destroy();
@@ -101,12 +108,17 @@ function showItem(item) {
   publishState();
 }
 
+function sendWaiting() {
+  if (overlayReady) overlay.webContents.send('waiting', queue.length);
+}
+
 function hideOverlay() {
   if (overlayReady) {
     overlay.webContents.send('stop');
     overlay.hide();
   }
   publishState();
+  updater?.installIfIdle();
 }
 
 /** Montre brièvement l'emplacement réel pendant qu'on règle le coin ou la taille. */
@@ -183,6 +195,7 @@ function openSettings() {
   settings.once('ready-to-show', () => settings.show());
   settings.on('closed', () => {
     settings = null;
+    updater?.installIfIdle();
   });
 }
 
@@ -198,6 +211,7 @@ function describeState() {
     hasToken: Boolean(config.token),
     bot: bot.describe(),
     playing: Boolean(queue.current),
+    app: { version: app.getVersion(), update: updater?.status ?? 'none', next: updater?.version ?? null },
     waiting: queue.length,
     display: currentDisplay().id,
     displays: screen.getAllDisplays().map((d, i) => ({
@@ -254,9 +268,9 @@ function playTest() {
   queue.push([
     {
       kind: 'video',
-      local: true,
       sources: ['../assets/test.mp4'],
       author: 'LiveChat',
+      avatar: '../assets/icon.png',
       text: "Voilà ce que ça donne quand quelqu'un poste une vidéo",
     },
   ]);
@@ -296,18 +310,26 @@ let incoming = Promise.resolve();
 
 /** Résout les liens un message après l'autre, pour jouer dans l'ordre du salon. */
 function receive(items) {
+  const fresh = items.filter((item) => queue.remember(item.key));
+  if (!fresh.length) return;
   incoming = incoming.then(async () => {
-    const fresh = items.filter((item) => queue.remember(item.key));
-    const resolved = await Promise.all(
-      fresh.map(async ({ link, ...item }) => {
-        if (!link) return [item];
-        const media = await resolveLink(link, { hosts: linkHosts, getPage: net.fetch });
-        return media.map((m) => ({ ...item, ...m, text: item.text || m.text || '' }));
-      }),
-    );
+    const resolved = await Promise.all(fresh.map(resolveItem));
     // En pause, on oublie les médias au lieu de tout déverser à la reprise.
     if (!config.values.paused) queue.push(resolved.flat());
   });
+}
+
+async function resolveItem({ link, mayEmbed, ...item }) {
+  const { showText } = config.values;
+  if (item.kind === 'text') {
+    if (!showText) return [];
+    if (mayEmbed) await new Promise((resolve) => setTimeout(resolve, EMBED_WAIT_MS));
+    return queue.hasMediaFrom(item.messageId) ? [] : [item];
+  }
+  if (!link) return [item];
+  const media = (await resolveLink(link, { hosts: linkHosts, getPage: net.fetch })).filter((m) => showText || m.kind !== 'text');
+  if (!media.length && showText && item.text) return [{ ...item, kind: 'text', sources: [] }];
+  return media.map((m) => ({ ...item, ...m }));
 }
 
 /* ---------- Zone de notification ---------- */
@@ -368,8 +390,15 @@ function start() {
   }
 
   if (config.token) bot.connect(config.token);
+  if (app.isPackaged) {
+    updater = new Updater({ config, isIdle: () => !queue.current && !settings });
+    updater.on('state', publishState);
+    updater.start();
+  }
   refreshTray();
-  if (!process.argv.includes('--hidden') || !config.token) openSettings();
+  // `--updated` : relance automatique après une mise à jour.
+  const inBackground = process.argv.includes('--hidden') || process.argv.includes('--updated');
+  if (!inBackground || !config.token) openSettings();
 }
 
 if (app.requestSingleInstanceLock()) {

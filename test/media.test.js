@@ -65,6 +65,15 @@ test('un lien pris en charge ne passe qu’une fois, malgré son aperçu', () =>
   assert.equal(items[0].text, 'mdr');
 });
 
+test('un message sans média donne un texte, avec ses retours à la ligne', () => {
+  const [item, ...rest] = extractMedia(message({ content: 'salut   tout\nle monde https://exemple.fr' }));
+  assert.equal(rest.length, 0);
+  assert.equal(item.kind, 'text');
+  assert.equal(item.text, 'salut tout\nle monde');
+  assert.equal(item.mayEmbed, true);
+  assert.deepEqual(extractMedia(message({ content: 'https://exemple.fr' })), []);
+});
+
 test('ignore les vignettes d’articles et les lecteurs inconnus', () => {
   const embeds = [
     { type: 'video', url: 'https://vimeo.com/1', video: { url: 'https://player.vimeo.com/1' }, thumbnail: { proxyURL: 'https://images-ext-1.discordapp.net/t.jpg' } },

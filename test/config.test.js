@@ -42,8 +42,8 @@ test('code d’invitation aller-retour', () => {
 
 test('place la zone dans le bon coin, y compris sur un second écran', () => {
   const area = { x: 1920, y: 0, width: 1920, height: 1040 };
-  assert.deepEqual(overlayBounds(area, { corner: 'top-left', size: 30, margin: 20 }), { x: 1940, y: 20, width: 576, height: 576 });
-  assert.deepEqual(overlayBounds(area, { corner: 'bottom-right', size: 30, margin: 20 }), { x: 3244, y: 444, width: 576, height: 576 });
+  assert.deepEqual(overlayBounds(area, { corner: 'top-left', size: 30, margin: 20 }), { x: 1940, y: 20, width: 576, height: 1000 });
+  assert.deepEqual(overlayBounds(area, { corner: 'bottom-right', size: 30, margin: 20 }), { x: 3244, y: 20, width: 576, height: 1000 });
   const big = overlayBounds(area, { corner: 'bottom-left', size: 80, margin: 20 });
   assert.equal(big.height, 1000);
   assert.equal(big.y, 20);

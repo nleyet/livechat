@@ -42,7 +42,8 @@ const json = (body) => ({ ok: true, json: async () => body });
 test('tweet : garde la meilleure vidéo raisonnable, les gifs et les photos', async () => {
   const fetch = async () => json({
     __typename: 'Tweet',
-    text: 'Regardez ça https://t.co/abc',
+    text: 'Regardez &amp; ça\n\nhttps://t.co/abc',
+    user: { name: 'Bob', screen_name: 'bob', profile_image_url_https: 'https://pbs.twimg.com/a.jpg' },
     mediaDetails: [
       { type: 'video', video_info: { variants: [
         { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/a.m3u8' },
@@ -54,11 +55,11 @@ test('tweet : garde la meilleure vidéo raisonnable, les gifs et les photos', as
       { type: 'photo', media_url_https: 'https://pbs.twimg.com/p.jpg' },
     ],
   });
-  const text = 'Regardez ça';
+  const tweet = { name: 'Bob', handle: 'bob', avatar: 'https://pbs.twimg.com/a.jpg', text: 'Regardez & ça' };
   assert.deepEqual(await resolveLink({ site: 'twitter', id: '1' }, { fetch }), [
-    { kind: 'video', sources: ['https://video.twimg.com/moyen.mp4'], text },
-    { kind: 'loop', sources: ['https://video.twimg.com/gif.mp4'], text },
-    { kind: 'image', sources: ['https://pbs.twimg.com/p.jpg'], text },
+    { kind: 'video', sources: ['https://video.twimg.com/moyen.mp4'], tweet },
+    { kind: 'loop', sources: ['https://video.twimg.com/gif.mp4'], tweet },
+    { kind: 'image', sources: ['https://pbs.twimg.com/p.jpg'], tweet },
   ]);
 });
 
@@ -72,6 +73,16 @@ test('tweet sensible : passe par FxTwitter ; panne totale : rien, sans erreur', 
   const down = async () => { throw new Error('hors ligne'); };
   assert.deepEqual(await resolveLink({ site: 'twitter', id: '1' }, { fetch: down }), []);
   assert.deepEqual(await resolveLink({ site: 'tiktok', id: 'x', short: true }, { fetch: down }), []);
+});
+
+test('tweet sans média, et très long tweet complété par FxTwitter', async () => {
+  const fetch = async (url) =>
+    url.startsWith(HOSTS.tweet)
+      ? json({ __typename: 'Tweet', text: 'Le début', note_tweet: { id: 'x' }, user: { name: 'Bob', screen_name: 'bob' } })
+      : json({ tweet: { text: 'Le début et la fin', author: { name: 'Bob', screen_name: 'bob' } } });
+  const [item] = await resolveLink({ site: 'twitter', id: '1' }, { fetch });
+  assert.equal(item.kind, 'text');
+  assert.equal(item.tweet.text, 'Le début et la fin');
 });
 
 test('lien court TikTok : suivi, mais jamais hors de TikTok', async () => {

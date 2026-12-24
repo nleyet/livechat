@@ -10,9 +10,10 @@ class PlayQueue {
   #nextId = 1;
   current = null;
 
-  constructor({ play, idle }) {
+  constructor({ play, idle, waiting = () => {} }) {
     this.play = play;
     this.idle = idle;
+    this.waiting = waiting;
   }
 
   get length() {
@@ -27,11 +28,17 @@ class PlayQueue {
     return true;
   }
 
+  /** Vrai si un média (et pas seulement le texte) de ce message a déjà été reçu. */
+  hasMediaFrom(messageId) {
+    return [...this.#seen].some((key) => key.startsWith(`${messageId}:`) && !key.endsWith(':t'));
+  }
+
   push(items) {
     for (const item of items) {
       if (this.#waiting.length < MAX_WAITING) this.#waiting.push({ ...item, id: this.#nextId++ });
     }
     if (!this.current) this.#advance();
+    else this.waiting(this.length);
   }
 
   /** Ignore les fins de lecture en retard d'un média déjà passé. */
@@ -50,8 +57,12 @@ class PlayQueue {
 
   #advance() {
     this.current = this.#waiting.shift() ?? null;
-    if (this.current) this.play(this.current);
-    else this.idle();
+    if (this.current) {
+      this.play(this.current);
+      this.waiting(this.length);
+    } else {
+      this.idle();
+    }
   }
 }
 

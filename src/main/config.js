@@ -15,8 +15,10 @@ const DEFAULTS = {
   imageSeconds: 6,
   maxVideoSeconds: 0,
   showCaption: true,
+  showText: false,
   autostart: false,
   paused: false,
+  triedUpdate: null,
 };
 
 const number = (min, max) => (v) => Number.isFinite(v) && v >= min && v <= max;
@@ -34,8 +36,10 @@ const VALID = {
   imageSeconds: number(1, 60),
   maxVideoSeconds: number(0, 600),
   showCaption: boolean,
+  showText: boolean,
   autostart: boolean,
   paused: boolean,
+  triedUpdate: (v) => v === null || (typeof v === 'string' && v.length < 50),
 };
 
 /** Ne garde que les réglages connus et valides. */

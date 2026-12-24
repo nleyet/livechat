@@ -42,6 +42,24 @@ test('limite la file en cas de spam, et clear vide tout', () => {
   assert.equal(idles(), 1);
 });
 
+test('annonce le nombre de médias en attente', () => {
+  const counts = [];
+  const queue = new PlayQueue({ play: () => {}, idle: () => {}, waiting: (n) => counts.push(n) });
+  queue.push([{ key: 'a' }, { key: 'b' }, { key: 'c' }]);
+  queue.push([{ key: 'd' }]);
+  queue.skip();
+  assert.deepEqual(counts, [2, 3, 2]);
+});
+
+test('distingue le texte d’un message de ses médias', () => {
+  const { queue } = setup();
+  queue.remember('1:t');
+  assert.equal(queue.hasMediaFrom('1'), false);
+  queue.remember('1:e:https://tenor.com/x');
+  assert.equal(queue.hasMediaFrom('1'), true);
+  assert.equal(queue.hasMediaFrom('12'), false);
+});
+
 test('ne retient un média qu’une fois', () => {
   const { queue } = setup();
   assert.equal(queue.remember('a'), true);

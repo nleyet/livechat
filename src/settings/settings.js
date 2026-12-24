@@ -39,7 +39,18 @@ function statusText({ settings, hasToken, bot }, channel) {
   return settings.paused ? `En pause (#${channel.name})` : `Écoute #${channel.name}`;
 }
 
-function renderDisplay({ settings, displays, display, playing, skipShortcut }) {
+function versionText({ version, update, next }) {
+  const detail = {
+    current: 'à jour',
+    downloading: `téléchargement de la ${next}…`,
+    ready: `la ${next} s'installera quand tu fermeras cette fenêtre`,
+    error: 'impossible de vérifier les mises à jour',
+  }[update];
+  return `Version ${version}${detail ? `, ${detail}` : ''}.`;
+}
+
+function renderDisplay({ settings, displays, display, playing, skipShortcut, app }) {
+  $('version').textContent = versionText(app);
   for (const input of document.querySelectorAll('[data-setting]')) {
     const value = settings[input.dataset.setting];
     if (input.type === 'checkbox') input.checked = value;

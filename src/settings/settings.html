@@ -42,7 +42,7 @@
     <label class="slider">Volume <output></output>
       <input type="range" min="0" max="100" data-setting="volume" data-unit="%">
     </label>
-    <label class="slider">Durée des photos et gifs <output></output>
+    <label class="slider">Durée des photos, gifs et messages <output></output>
       <input type="range" min="1" max="60" data-setting="imageSeconds" data-unit="s">
     </label>
     <label class="field">Couper les vidéos
@@ -55,13 +55,15 @@
         <option value="600">Après 10 minutes</option>
       </select>
     </label>
-    <label class="check"><input type="checkbox" data-setting="showCaption"> Afficher le pseudo et le message</label>
+    <label class="check"><input type="checkbox" data-setting="showCaption"> Afficher l'auteur et le texte</label>
+    <label class="check"><input type="checkbox" data-setting="showText"> Afficher aussi les messages sans média</label>
     <label class="check"><input type="checkbox" data-setting="autostart"> Lancer LiveChat au démarrage de Windows</label>
     <div class="actions">
       <button class="primary" id="test">Lancer un test</button>
       <button id="skip">Passer ce média</button>
     </div>
     <p class="hint" id="shortcut"></p>
+    <p class="hint" id="version"></p>
   </section>
 </main>
 

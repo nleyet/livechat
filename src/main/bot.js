@@ -127,6 +127,8 @@ class Bot extends EventEmitter {
 
   #onMessage(message) {
     if (!this.channelId || message.channelId !== this.channelId) return;
+    // Ni bots, ni webhooks, ni annonces de Discord (arrivées, épingles…).
+    if (message.author?.bot || message.webhookId || message.system) return;
     const items = extractMedia(message);
     if (items.length) this.emit('media', items);
   }
