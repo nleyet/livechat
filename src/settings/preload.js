@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const ACTIONS = [
-  'state', 'update', 'connect', 'disconnect', 'retry', 'test', 'skip', 'copyInvite', 'openPortal', 'addToServer',
+  'state', 'update', 'connect', 'disconnect', 'retry', 'updateApp', 'test', 'skip', 'copyInvite', 'openPortal', 'addToServer',
 ];
 
 contextBridge.exposeInMainWorld('livechat', {

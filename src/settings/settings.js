@@ -39,18 +39,25 @@ function statusText({ settings, hasToken, bot }, channel) {
   return settings.paused ? `En pause (#${channel.name})` : `Écoute #${channel.name}`;
 }
 
-function versionText({ version, update, next }) {
+function renderUpdate({ version, update, next, percent }) {
+  const button = $('update-app');
+  button.hidden = update === 'none';
+  button.disabled = update === 'checking' || update === 'downloading';
+  button.textContent = {
+    checking: 'Recherche…',
+    downloading: `Téléchargement… ${percent} %`,
+    ready: `Installer la ${next}`,
+  }[update] ?? 'Rechercher des mises à jour';
   const detail = {
-    current: 'à jour',
-    downloading: `téléchargement de la ${next}…`,
-    ready: `la ${next} s'installera quand tu fermeras cette fenêtre`,
-    error: 'impossible de vérifier les mises à jour',
-  }[update];
-  return `Version ${version}${detail ? `, ${detail}` : ''}.`;
+    current: ', à jour',
+    downloading: `, la ${next} arrive`,
+    error: ', impossible de vérifier les mises à jour',
+  }[update] ?? '';
+  $('version').textContent = `Version ${version}${detail}`;
 }
 
 function renderDisplay({ settings, displays, display, playing, skipShortcut, app }) {
-  $('version').textContent = versionText(app);
+  renderUpdate(app);
   for (const input of document.querySelectorAll('[data-setting]')) {
     const value = settings[input.dataset.setting];
     if (input.type === 'checkbox') input.checked = value;
@@ -145,6 +152,7 @@ $('connect-form').addEventListener('submit', async (event) => {
 });
 
 $('test').addEventListener('click', () => livechat.test());
+$('update-app').addEventListener('click', () => livechat.updateApp());
 $('skip').addEventListener('click', () => livechat.skip());
 $('portal').addEventListener('click', () => livechat.openPortal());
 $('add-server').addEventListener('click', () => livechat.addToServer());

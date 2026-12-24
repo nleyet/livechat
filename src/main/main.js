@@ -209,7 +209,7 @@ function openSettings() {
   }
   settings = new BrowserWindow({
     width: 860,
-    height: 640,
+    height: 680,
     minWidth: 720,
     minHeight: 560,
     useContentSize: true,
@@ -241,7 +241,7 @@ function describeState() {
     hasToken: Boolean(config.token),
     bot: bot.describe(),
     playing: Boolean(queue.current),
-    app: { version: app.getVersion(), update: updater?.status ?? 'none', next: updater?.version ?? null },
+    app: { version: app.getVersion(), update: updater?.status ?? 'none', next: updater?.version ?? null, percent: updater?.percent ?? 0 },
     waiting: queue.length,
     display: currentDisplay().id,
     displays: screen.getAllDisplays().map((d, i) => ({
@@ -282,7 +282,7 @@ function applyAutostart() {
 }
 
 /** Réglages venant de l'interface : un invité ne choisit pas le salon. */
-function updateFromUser({ guest, triedUpdate, ...patch }) {
+function updateFromUser({ guest, triedUpdate, reopenSettings, ...patch }) {
   if (config.values.guest) {
     delete patch.guildId;
     delete patch.channelId;
@@ -328,6 +328,7 @@ const actions = {
     bot.disconnect();
   },
   retry: () => bot.connect(config.token),
+  updateApp: () => updater?.updateNow(),
   test: () => playTest(),
   skip: () => queue.skip(),
   copyInvite: () => {
@@ -440,7 +441,8 @@ function start() {
   refreshTray();
   // `--updated` : relance automatique après une mise à jour.
   const inBackground = process.argv.includes('--hidden') || process.argv.includes('--updated');
-  if (!inBackground || !config.token) openSettings();
+  if (!inBackground || !config.token || config.values.reopenSettings) openSettings();
+  config.update({ reopenSettings: false });
 }
 
 if (app.requestSingleInstanceLock()) {

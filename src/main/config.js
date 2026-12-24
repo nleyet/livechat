@@ -22,6 +22,7 @@ const DEFAULTS = {
   autostart: false,
   paused: false,
   triedUpdate: null,
+  reopenSettings: false,
 };
 
 const number = (min, max) => (v) => Number.isFinite(v) && v >= min && v <= max;
@@ -43,6 +44,7 @@ const VALID = {
   showText: boolean,
   autostart: boolean,
   paused: boolean,
+  reopenSettings: boolean,
   triedUpdate: (v) => v === null || (typeof v === 'string' && v.length < 50),
 };
 

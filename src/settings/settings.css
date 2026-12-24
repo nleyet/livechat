@@ -125,5 +125,6 @@ form { display: flex; flex-direction: column; gap: 12px; }
 ol { padding-left: 20px; display: grid; gap: 6px; }
 ol, #invite p, #setup p, .hint { color: var(--muted); }
 ol b { color: var(--text); }
+#update-row { align-items: center; }
 .error, #setup .error { color: var(--bad); }
 .error:empty { display: none; }

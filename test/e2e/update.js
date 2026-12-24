@@ -43,12 +43,17 @@ async function openSettings() {
 }
 const state = (page) => page.evaluate(() => window.livechat.state());
 
+let fakeNewer = false;
+
 (async () => {
   const server = http.createServer((req, res) => {
     const file = path.join(next, path.basename(decodeURIComponent(req.url.split('?')[0])));
     if (!fs.existsSync(file)) {
       res.statusCode = 404;
       return res.end();
+    }
+    if (fakeNewer && file.endsWith('latest.yml')) {
+      return res.end(fs.readFileSync(file, 'utf8').replace(/^version: .*/m, 'version: 99.0.0'));
     }
     const range = /bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
     const size = fs.statSync(file).size;
@@ -61,10 +66,12 @@ const state = (page) => page.evaluate(() => window.livechat.state());
     fs.createReadStream(file, { start, end }).pipe(res);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  fs.writeFileSync(
+  // Chaque installation remet l'adresse de GitHub dans ce fichier.
+  const useLocalServer = () => fs.writeFileSync(
     path.join(path.dirname(exe), 'resources', 'app-update.yml'),
     `provider: generic\nurl: http://127.0.0.1:${server.address().port}\nupdaterCacheDirName: livechat-updater\n`,
   );
+  useLocalServer();
 
   const { page } = await openSettings();
   await page.evaluate(() => window.livechat.update({ volume: 12, corner: 'top-left' }));
@@ -85,6 +92,24 @@ const state = (page) => page.evaluate(() => window.livechat.state());
   assert.equal(hasToken, true, 'la clé du bot doit survivre');
   console.log('  ok  réglages et clé du bot conservés');
   await after.app.close();
+
+  // Le bouton : le même installeur, annoncé comme plus récent. La recherche
+  // automatique échoue d'abord, pour que seul le clic lance la mise à jour.
+  useLocalServer();
+  const feed = path.join(next, 'latest.yml');
+  fs.renameSync(feed, `${feed}.off`);
+  const last = await openSettings();
+  await until('recherche automatique en échec', async () => (await state(last.page)).app.update === 'error', 30_000);
+  fs.renameSync(`${feed}.off`, feed);
+  fakeNewer = true;
+  const oldPid = last.app.process().pid;
+  await last.page.click('#tab-display');
+  await last.page.click('#update-app');
+  await until('ancienne appli fermée', () => powershell(`@(Get-Process -Id ${oldPid} -ErrorAction SilentlyContinue).Count`) === '0', 90_000);
+  await until('réglages rouverts après la mise à jour', () =>
+    powershell("@(Get-Process LiveChat -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'LiveChat').Count") !== '0', 90_000);
+  powershell('Get-Process LiveChat | Stop-Process -Force');
+  await until('appli arrêtée', () => !running(), 20_000);
   process.exit(0);
 })().catch((error) => {
   console.error(error);

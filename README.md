@@ -32,7 +32,7 @@ Les médias passent un par un, avec une barre de progression et le nombre de mé
 2. L'appli n'est pas signée. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires » puis « Exécuter quand même ».
 3. Un ami utilise déjà LiveChat ? Collez son code d'invitation, et c'est fini. Sinon, créez votre bot.
 
-Les mises à jour se téléchargent et s'installent toutes seules, quand rien n'est en cours de lecture. Les réglages sont conservés.
+Les mises à jour se téléchargent et s'installent toutes seules, quand rien n'est en cours de lecture. Pour ne pas attendre, il y a un bouton « Rechercher des mises à jour » dans les réglages. Vos réglages sont conservés.
 
 ![Les réglages : coin, taille, volume, durée des photos](docs/reglages.png)
 
