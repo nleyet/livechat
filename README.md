@@ -45,4 +45,4 @@ npm run dist        # installeur dans dist/ (sous Windows)
 | `src/overlay/` | la vidéo affichée par-dessus l'écran |
 | `src/settings/` | la fenêtre de réglages |
 
-Pour publier une version : change `version` dans `package.json`, puis pousse un tag `vX.Y.Z`. GitHub Actions teste, construit et publie l'installeur.
+Pour publier une version : change `version` dans `package.json` et pousse sur `main`. GitHub Actions teste, construit et publie l'installeur.
