@@ -34,7 +34,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Construire une version plus récente, pour tester la mise à jour
         shell: bash
-        run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
+        run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next -c.compression=store
       - name: Vérifier une vraie mise à jour automatique
         timeout-minutes: 6
         shell: pwsh
