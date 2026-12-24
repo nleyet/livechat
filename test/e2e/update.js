@@ -1,6 +1,6 @@
 'use strict';
 
-// Met à jour l'appli installée vers une version plus récente servie en local, et
+// Met à jour l'appli installée vers la version du dossier donné, servie en local, et
 // vérifie qu'elle se relance seule avec ses réglages. Windows uniquement.
 // Usage : node test/e2e/update.js chemin/vers/LiveChat.exe dossier-de-la-nouvelle-version
 const assert = require('node:assert/strict');
@@ -11,6 +11,7 @@ const path = require('node:path');
 const { _electron: electron } = require('playwright-core');
 
 const [exe, next] = process.argv.slice(2);
+const VERSION = require('../../package.json').version;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function until(label, check, timeout) {
@@ -27,7 +28,7 @@ function powershell(command) {
 }
 const installedVersion = () => {
   try {
-    return powershell(`(Get-Item '${exe}').VersionInfo.ProductVersion`);
+    return powershell(`(Get-Item '${exe}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`);
   } catch {
     return null; // fichier en cours de remplacement
   }
@@ -69,16 +70,16 @@ const state = (page) => page.evaluate(() => window.livechat.state());
   await page.evaluate(() => window.livechat.update({ volume: 12, corner: 'top-left' }));
   await page.evaluate(() => window.livechat.connect('fausse.cle.de.test'));
   await until('nouvelle version téléchargée', async () => (await state(page)).app.update === 'ready', 90_000);
-  assert.notEqual(installedVersion(), '99.0.0', "rien ne s'installe tant que les réglages sont ouverts");
+  assert.ok(!installedVersion().startsWith(VERSION), "rien ne s'installe tant que les réglages sont ouverts");
   await page.close();
-  await until('nouvelle version installée', () => installedVersion()?.startsWith('99.0.0'), 120_000);
+  await until('nouvelle version installée', () => installedVersion()?.startsWith(VERSION), 120_000);
   await until('appli relancée toute seule', running, 60_000);
 
   powershell('Get-Process LiveChat | Stop-Process -Force');
   await until('appli arrêtée', () => !running(), 20_000);
   const after = await openSettings();
   const { settings, hasToken, app } = await state(after.page);
-  assert.equal(app.version, '99.0.0');
+  assert.equal(app.version, VERSION);
   assert.equal(settings.volume, 12);
   assert.equal(settings.corner, 'top-left');
   assert.equal(hasToken, true, 'la clé du bot doit survivre');
