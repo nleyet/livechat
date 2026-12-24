@@ -20,6 +20,11 @@ const LINKS = {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+setTimeout(() => {
+  console.error('Trop long, abandon.');
+  process.exit(1);
+}, 150_000);
+
 (async () => {
   const discord = await startFakeDiscord({});
   const app = await electron.launch({
@@ -56,14 +61,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           return null;
         })()`;
         for (const frame of mainFrame.framesInSubtree) {
-          const found = await frame.executeJavaScript(script).catch(() => null);
+          const found = await Promise.race([
+            frame.executeJavaScript(script).catch(() => null),
+            new Promise((r) => setTimeout(r, 1000, null)),
+          ]);
           if (found) return found;
         }
         return null;
       });
       const seen = await app.evaluate(({ BrowserWindow }) => {
         const frame = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).webContents.mainFrame.frames[0];
-        return frame?.executeJavaScript('document.body.innerText.slice(0, 300)').catch(() => '');
+        if (!frame) return '';
+        // Sans limite, la réponse d'un lecteur fermé entre-temps n'arrive jamais.
+        const text = frame.executeJavaScript('document.body.innerText.slice(0, 300)').catch(() => '');
+        return Promise.race([text, new Promise((r) => setTimeout(r, 1000, ''))]);
       });
       if (seen) pageText = seen;
     }
