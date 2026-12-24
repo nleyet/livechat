@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<title>LiveChat</title>
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<header>
+  <nav role="tablist" aria-label="Réglages">
+    <button role="tab" id="tab-display" aria-controls="view-display">Affichage</button>
+    <button role="tab" id="tab-connection" aria-controls="view-connection">Connexion</button>
+  </nav>
+  <p id="status" role="status"><i></i><span></span></p>
+  <label class="switch"><input type="checkbox" data-setting="paused"> Pause</label>
+</header>
+
+<main id="view-display" role="tabpanel" aria-labelledby="tab-display" hidden>
+  <section class="placement">
+    <h2>Où les médias s'affichent</h2>
+    <div id="screen">
+      <div id="ghost"></div>
+      <label class="top-left"><input type="radio" name="corner" value="top-left" aria-label="En haut à gauche"></label>
+      <label class="top-right"><input type="radio" name="corner" value="top-right" aria-label="En haut à droite"></label>
+      <label class="bottom-left"><input type="radio" name="corner" value="bottom-left" aria-label="En bas à gauche"></label>
+      <label class="bottom-right"><input type="radio" name="corner" value="bottom-right" aria-label="En bas à droite"></label>
+    </div>
+    <label class="slider">Taille <output></output>
+      <input type="range" min="10" max="80" data-setting="size" data-unit="% de l'écran">
+    </label>
+    <label class="slider">Distance du bord <output></output>
+      <input type="range" min="0" max="200" step="4" data-setting="margin" data-unit="px">
+    </label>
+    <label class="field" id="display-field">Écran
+      <select id="display"></select>
+    </label>
+  </section>
+
+  <section class="playback">
+    <h2>Lecture</h2>
+    <label class="slider">Volume <output></output>
+      <input type="range" min="0" max="100" data-setting="volume" data-unit="%">
+    </label>
+    <label class="slider">Durée des photos et gifs <output></output>
+      <input type="range" min="1" max="60" data-setting="imageSeconds" data-unit="s">
+    </label>
+    <label class="field">Couper les vidéos
+      <select id="max-video">
+        <option value="0">Jamais</option>
+        <option value="15">Après 15 secondes</option>
+        <option value="30">Après 30 secondes</option>
+        <option value="60">Après 1 minute</option>
+        <option value="180">Après 3 minutes</option>
+        <option value="600">Après 10 minutes</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" data-setting="showCaption"> Afficher le pseudo et le message</label>
+    <label class="check"><input type="checkbox" data-setting="autostart"> Lancer LiveChat au démarrage de Windows</label>
+    <div class="actions">
+      <button class="primary" id="test">Lancer un test</button>
+      <button id="skip">Passer ce média</button>
+    </div>
+    <p class="hint" id="shortcut"></p>
+  </section>
+</main>
+
+<main id="view-connection" role="tabpanel" aria-labelledby="tab-connection" hidden>
+  <section id="setup">
+    <form id="connect-form">
+      <h2>Connecter LiveChat à Discord</h2>
+      <p>Un ami utilise déjà LiveChat ? Demande-lui son code d'invitation et colle-le ici.</p>
+      <div class="row">
+        <input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="Code d'invitation ou clé du bot" aria-label="Code d'invitation ou clé du bot">
+        <button class="primary">Connecter</button>
+      </div>
+      <p class="error" id="form-error" role="alert"></p>
+    </form>
+    <h2>Tu es le premier ? Crée le bot</h2>
+    <ol>
+      <li>Ouvre le <button class="link" id="portal">portail Discord</button> et clique sur « New Application ».</li>
+      <li>Dans la page « Bot », active <b>Message Content Intent</b> et enregistre.</li>
+      <li>Toujours dans « Bot », clique sur « Reset Token » et copie la clé.</li>
+      <li>Colle la clé dans le champ ci-dessus. Tu pourras ensuite ajouter le bot à ton serveur.</li>
+    </ol>
+  </section>
+
+  <section id="connected">
+    <h2 id="bot-name"></h2>
+    <p class="error" id="problem"></p>
+    <p id="no-guild">Le bot n'est encore sur aucun serveur.</p>
+    <div class="fields">
+      <label class="field">Serveur <select id="guild"></select></label>
+      <label class="field">Salon à écouter <select id="channel"></select></label>
+    </div>
+    <div class="actions">
+      <button id="add-server">Ajouter le bot à un serveur</button>
+      <button id="retry">Réessayer</button>
+      <button id="disconnect">Déconnecter</button>
+    </div>
+  </section>
+
+  <section id="invite">
+    <h2>Inviter tes amis</h2>
+    <p>Chacun installe LiveChat, puis colle ce code. Il contient la clé du bot : ne le donne qu'à des gens de confiance, et jamais dans un salon public.</p>
+    <div class="actions"><button class="primary" id="copy-invite">Copier le code d'invitation</button></div>
+  </section>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>

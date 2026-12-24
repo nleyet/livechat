@@ -1,0 +1,53 @@
+{
+  "name": "livechat",
+  "productName": "LiveChat",
+  "version": "1.0.0",
+  "description": "Affiche sur l'écran les vidéos, gifs et photos postés dans un salon Discord",
+  "author": "lenyet",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "node test/e2e/run.js",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "discord.js": "^14.29.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1",
+    "ws": "^8.23.4"
+  },
+  "build": {
+    "appId": "fr.lenyet.livechat",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "src/assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "artifactName": "LiveChat-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": true
+    }
+  }
+}

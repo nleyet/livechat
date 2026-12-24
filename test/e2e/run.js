@@ -1,0 +1,179 @@
+'use strict';
+
+// Lance la vraie appli face à un faux Discord local et vérifie ce qui s'affiche.
+// Sous Linux : xvfb-run -a npm run test:e2e
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { _electron: electron } = require('playwright-core');
+const { startFakeDiscord } = require('./fake-discord');
+
+const ROOT = path.join(__dirname, '..', '..');
+const shots = process.env.SHOTS_DIR;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function until(label, check, timeout = 10_000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await check()) return console.log(`  ok  ${label}`);
+    await sleep(50);
+  }
+  throw new Error(`Délai dépassé : ${label}`);
+}
+
+async function main() {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'livechat-e2e-'));
+  const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name));
+  const discord = await startFakeDiscord({
+    '/large.mp4': { type: 'video/mp4', body: fixture('large.mp4') },
+    '/tall.mp4': { type: 'video/mp4', body: fixture('tall.mp4') },
+    '/icon.png': { type: 'image/png', body: fs.readFileSync(path.join(ROOT, 'src/assets/icon.png')) },
+    '/broken.mp4': { type: 'video/mp4', body: Buffer.from('pas une vidéo') },
+  });
+  const file = (name, type) => ({ filename: name, content_type: type, url: `${discord.origin}/${name}` });
+
+  const launch = async (...extra) => {
+    const app = await electron.launch({
+      executablePath: require('electron'),
+      args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ROOT, ...extra],
+      env: { ...process.env, LIVECHAT_TEST_API: discord.api, LIVECHAT_USER_DATA: path.join(work, 'data') },
+    });
+    const page = async (name) => {
+      let found;
+      await until(`fenêtre ${name}`, () => (found = app.windows().find((w) => w.url().includes(name))));
+      return found;
+    };
+    return { app, page };
+  };
+
+  let { app, page } = await launch();
+  try {
+    const overlay = await page('overlay.html');
+    let settings = await page('settings.html');
+    const shot = async (target, name) => shots && target.screenshot({ path: path.join(shots, `${name}.png`) });
+    const update = (patch) => settings.evaluate((p) => window.livechat.update(p), patch);
+    const visible = () => app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).isVisible());
+    const video = () => overlay.evaluate(() => {
+      const v = document.querySelector('#media video');
+      return v && { src: v.src, volume: v.volume, time: v.currentTime, muted: v.muted };
+    });
+
+    console.log('Connexion');
+    await shot(settings, '1-connexion');
+    const connect = async (secret) => {
+      await settings.fill('#secret', secret);
+      await settings.click('#connect-form button');
+    };
+    await connect('mauvaise.cle.ici');
+    await until('clé refusée expliquée', async () => /refuse la clé/.test(await settings.textContent('#problem')));
+    await settings.click('#disconnect');
+    await connect('sans.intent.actif');
+    await until('intent manquant expliqué', async () => /Message Content Intent/.test(await settings.textContent('#problem')));
+    await settings.click('#disconnect');
+    await connect('bonne.cle.ici');
+    await until('connecté', async () => /Choisis un salon/.test(await settings.textContent('#status')));
+    await settings.selectOption('#guild', discord.GUILD);
+    await until('salons listés', async () => (await settings.locator('#channel option').count()) === 3);
+    await settings.selectOption('#channel', discord.CHANNEL);
+    await until('écoute du salon', async () => /Écoute #livechat/.test(await settings.textContent('#status')));
+    await shot(settings, '2-connecte');
+
+    console.log('Lecture');
+    await update({ volume: 35 });
+    discord.post({ channel: discord.OTHER, attachments: [file('tall.mp4', 'video/mp4')] });
+    await sleep(500);
+    assert.equal(await video(), null, "un autre salon ne doit rien afficher");
+    discord.post({ content: 'mdr regardez ça', attachments: [file('large.mp4', 'video/mp4'), file('icon.png', 'image/png')] });
+    await until('vidéo en lecture, au volume réglé', async () => {
+      const v = await video();
+      return v?.time > 0.1 && Math.abs(v.volume - 0.35) < 0.01 && !v.muted;
+    });
+    assert.equal(await visible(), true);
+    assert.equal(await overlay.textContent('#author'), 'Bobby');
+    await shot(overlay, '3-video');
+    await update({ volume: 80, imageSeconds: 1 });
+    await until('volume modifié en direct', async () => Math.abs((await video())?.volume - 0.8) < 0.01);
+    await until('photo après la vidéo', () => overlay.evaluate(() => document.querySelector('#media img')?.naturalWidth > 0));
+    await until('fenêtre cachée à la fin', async () => !(await visible()));
+
+    console.log('Cas limites');
+    discord.post({ attachments: [file('broken.mp4', 'video/mp4'), file('tall.mp4', 'video/mp4')] });
+    await until('vidéo illisible passée', async () => (await video())?.src.endsWith('tall.mp4'));
+    await until('vidéo verticale lancée', async () => (await video())?.time > 0.1);
+    const box = await overlay.evaluate(() => {
+      const r = document.querySelector('#card').getBoundingClientRect();
+      const m = document.querySelector('#media').getBoundingClientRect();
+      return { ratio: m.width / m.height, top: r.top, right: innerWidth - r.right, bottom: innerHeight - r.bottom };
+    });
+    assert.ok(Math.abs(box.ratio - 360 / 640) < 0.02, `proportions ${box.ratio}`);
+    assert.ok(box.top >= 0 && box.right === 0 && box.bottom === 0, JSON.stringify(box));
+    await shot(overlay, '4-verticale');
+    await settings.click('#tab-display');
+    await shot(settings, '5-affichage');
+    await settings.click('#skip');
+    await until('passer le média', async () => !(await visible()));
+
+    const id = discord.post({ content: `${discord.origin}/x` });
+    discord.post({ id, event: 'MESSAGE_UPDATE', content: 'gif', embeds: [
+      { type: 'gifv', url: 'https://tenor.com/x', video: { url: 'https://media.tenor.com/x', proxy_url: `${discord.origin}/tall.mp4` } },
+    ] });
+    await until('gif ajouté après coup, muet', async () => (await video())?.muted === true);
+    await until('gif terminé', async () => !(await visible()));
+
+    await settings.check('[data-setting="paused"]');
+    discord.post({ attachments: [file('tall.mp4', 'video/mp4')] });
+    await sleep(500);
+    assert.equal(await visible(), false, 'rien ne doit passer en pause');
+    await settings.uncheck('[data-setting="paused"]');
+
+    console.log('Réglages');
+    await settings.check('[name="corner"][value="top-left"]', { force: true });
+    await until('aperçu dans le coin choisi', () => app.evaluate(({ BrowserWindow, screen }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay'));
+      const { workArea } = screen.getPrimaryDisplay();
+      return w.isVisible() && w.getBounds().x === workArea.x + 24 && w.getBounds().y === workArea.y + 24;
+    }));
+    await shot(overlay, '6-apercu');
+    await until('aperçu caché ensuite', async () => !(await visible()));
+    await settings.click('#test');
+    await until('vidéo de test', async () => (await video())?.time > 0.1);
+    await shot(overlay, '7-test');
+    await settings.click('#skip');
+
+    await settings.click('#tab-connection');
+    await settings.click('#copy-invite');
+    await until('code copié', async () => /Code copié/.test(await settings.textContent('#copy-invite')));
+    const code = await app.evaluate(({ clipboard }) => clipboard.readText());
+    await settings.click('#disconnect');
+    await until('déconnecté', async () => /Non connecté/.test(await settings.textContent('#status')));
+    await connect(code);
+    await until("connexion par code d'invitation", async () => /Écoute #livechat/.test(await settings.textContent('#status')));
+
+    console.log('En fond');
+    await settings.close();
+    discord.drop(1001);
+    await sleep(3000);
+    discord.post({ attachments: [file('tall.mp4', 'video/mp4')] });
+    await until('lecture fenêtre fermée, après une coupure réseau', async () => (await video())?.time > 0.1, 15_000);
+    await app.close();
+
+    ({ app, page } = await launch('--hidden'));
+    await page('overlay.html');
+    await sleep(2500);
+    assert.equal(app.windows().length, 1, 'aucune fenêtre de réglages au démarrage caché');
+    discord.post({ attachments: [file('large.mp4', 'video/mp4')] });
+    const again = await page('overlay.html');
+    await until('réglages et connexion conservés', () => again.evaluate(() => document.querySelector('#media video')?.currentTime > 0.1));
+  } finally {
+    await app.close().catch(() => {});
+    discord.close();
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+main().then(
+  () => { console.log('Tout est bon.'); process.exit(0); },
+  (error) => { console.error(error); process.exit(1); },
+);

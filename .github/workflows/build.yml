@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run dist
+      - name: Installer et lancer l'appli
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/LiveChat-Setup-*.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter LiveChat.exe | Select-Object -First 1
+          Write-Host "Installé dans $($exe.FullName)"
+          node test/e2e/packaged.js $exe.FullName
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveChat-Setup
+          path: dist/LiveChat-Setup-*.exe
+          if-no-files-found: error
+      - name: Publier la version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/LiveChat-Setup-*.exe --title "LiveChat $GITHUB_REF_NAME" --generate-notes

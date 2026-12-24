@@ -1,0 +1,147 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+let state = null;
+let view = null;
+
+/* ---------- Affichage de l'état ---------- */
+
+function showView(name) {
+  view = name;
+  for (const id of ['display', 'connection']) {
+    $(`view-${id}`).hidden = id !== name;
+    $(`tab-${id}`).setAttribute('aria-selected', String(id === name));
+  }
+}
+
+function fillSelect(select, options, selected, placeholder) {
+  const wanted = JSON.stringify([options, placeholder]);
+  // Reconstruire une liste ouverte la refermerait sous le curseur.
+  if (select.dataset.options !== wanted) {
+    select.dataset.options = wanted;
+    select.replaceChildren(...options.map((o) => new Option(o.name, o.id)));
+    if (placeholder) {
+      const empty = new Option(placeholder, '');
+      empty.disabled = true;
+      select.prepend(empty);
+    }
+  }
+  select.value = options.some((o) => String(o.id) === String(selected)) ? String(selected) : '';
+  select.disabled = options.length === 0;
+}
+
+function statusText({ settings, hasToken, bot }, channel) {
+  if (!hasToken) return 'Non connecté';
+  if (bot.status === 'error') return 'Problème de connexion';
+  if (bot.status !== 'ready') return 'Connexion à Discord…';
+  if (!settings.channelId) return 'Choisis un salon à écouter';
+  if (!channel) return 'Salon introuvable';
+  return settings.paused ? `En pause (#${channel.name})` : `Écoute #${channel.name}`;
+}
+
+function renderDisplay({ settings, displays, display, playing, skipShortcut }) {
+  for (const input of document.querySelectorAll('[data-setting]')) {
+    const value = settings[input.dataset.setting];
+    if (input.type === 'checkbox') input.checked = value;
+    else if (input !== document.activeElement || !input.matches(':active')) input.value = value;
+    if (input.type === 'range') showSliderValue(input);
+  }
+  for (const radio of document.querySelectorAll('[name="corner"]')) radio.checked = radio.value === settings.corner;
+
+  const current = displays.find((d) => d.id === display);
+  $('screen').style.aspectRatio = `${current.width} / ${current.height}`;
+  drawGhost(settings, current);
+
+  $('display-field').hidden = displays.length < 2;
+  fillSelect($('display'), displays, display);
+  $('max-video').value = String(settings.maxVideoSeconds);
+  $('skip').disabled = !playing;
+  $('shortcut').textContent = skipShortcut ? `Depuis un jeu, ${skipShortcut} passe le média en cours.` : '';
+}
+
+/** Rectangle à l'échelle, tel qu'une vidéo 16:9 apparaîtra sur l'écran. */
+function drawGhost({ corner, size, margin }, screenSize) {
+  const [vertical, horizontal] = corner.split('-');
+  const marginX = (margin / screenSize.width) * 100;
+  const marginY = (margin / screenSize.height) * 100;
+  const width = Math.min(size, 100 - 2 * marginX);
+  const height = Math.min((width * screenSize.width * 9) / 16 / screenSize.height, 100 - 2 * marginY);
+  const top = vertical === 'top' ? marginY : 100 - marginY - height;
+  const left = horizontal === 'left' ? marginX : 100 - marginX - width;
+  $('ghost').style.inset = `${top}% ${100 - left - width}% ${100 - top - height}% ${left}%`;
+}
+
+function showSliderValue(input) {
+  const unit = input.dataset.unit;
+  input.parentElement.querySelector('output').textContent = `${input.value}${unit.startsWith('%') ? '' : ' '}${unit}`;
+}
+
+function renderConnection({ settings, hasToken, bot }, guild, channel) {
+  const ready = bot.status === 'ready';
+  $('setup').hidden = hasToken;
+  $('connected').hidden = !hasToken;
+  $('invite').hidden = !(ready && channel);
+  $('bot-name').textContent = bot.botName ? `Connecté avec ${bot.botName}` : 'Connexion à Discord';
+  $('problem').textContent = bot.problem ?? '';
+  $('no-guild').hidden = !(ready && bot.guilds.length === 0);
+  $('add-server').disabled = !ready;
+  $('retry').hidden = bot.status !== 'error';
+  fillSelect($('guild'), bot.guilds, guild?.id, 'Choisis un serveur');
+  fillSelect($('channel'), guild?.channels ?? [], settings.channelId, 'Choisis un salon');
+}
+
+function render(next) {
+  state = next;
+  const guild = state.bot.guilds.find((g) => g.id === state.settings.guildId);
+  const channel = guild?.channels.find((c) => c.id === state.settings.channelId);
+  $('status').dataset.status = state.bot.status;
+  $('status').querySelector('span').textContent = statusText(state, channel);
+  renderDisplay(state);
+  renderConnection(state, guild, channel);
+  if (!view) showView(state.hasToken && state.settings.channelId ? 'display' : 'connection');
+}
+
+/* ---------- Interactions ---------- */
+
+for (const id of ['display', 'connection']) $(`tab-${id}`).addEventListener('click', () => showView(id));
+
+for (const input of document.querySelectorAll('[data-setting]')) {
+  input.addEventListener('input', () => {
+    if (input.type === 'range') showSliderValue(input);
+    livechat.update({ [input.dataset.setting]: input.type === 'checkbox' ? input.checked : Number(input.value) });
+  });
+}
+for (const radio of document.querySelectorAll('[name="corner"]')) {
+  radio.addEventListener('change', () => livechat.update({ corner: radio.value }));
+}
+$('display').addEventListener('change', (e) => livechat.update({ displayId: Number(e.target.value) }));
+$('max-video').addEventListener('change', (e) => livechat.update({ maxVideoSeconds: Number(e.target.value) }));
+$('guild').addEventListener('change', (e) => livechat.update({ guildId: e.target.value, channelId: null }));
+$('channel').addEventListener('change', (e) => livechat.update({ channelId: e.target.value }));
+
+$('connect-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const { error } = await livechat.connect($('secret').value);
+  $('form-error').textContent = error ?? '';
+  if (!error) $('secret').value = '';
+});
+
+$('test').addEventListener('click', () => livechat.test());
+$('skip').addEventListener('click', () => livechat.skip());
+$('portal').addEventListener('click', () => livechat.openPortal());
+$('add-server').addEventListener('click', () => livechat.addToServer());
+$('retry').addEventListener('click', () => livechat.retry());
+$('disconnect').addEventListener('click', () => livechat.disconnect());
+
+let copiedTimer;
+$('copy-invite').addEventListener('click', async () => {
+  const copied = await livechat.copyInvite();
+  $('copy-invite').textContent = copied ? 'Code copié' : 'Copie impossible';
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => {
+    $('copy-invite').textContent = "Copier le code d'invitation";
+  }, 2500);
+});
+
+livechat.onState(render);
+livechat.state().then(render);

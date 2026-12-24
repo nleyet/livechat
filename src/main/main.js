@@ -1,0 +1,334 @@
+'use strict';
+
+const path = require('node:path');
+const {
+  app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, safeStorage, screen, shell,
+} = require('electron');
+const { Config, encodeInvite, decodeInvite } = require('./config');
+const { Bot } = require('./bot');
+const { PlayQueue } = require('./queue');
+const { overlayBounds } = require('./placement');
+
+const ASSETS = path.join(__dirname, '..', 'assets');
+const SKIP_SHORTCUT = 'Control+Alt+F10';
+const DEVELOPER_PORTAL = 'https://discord.com/developers/applications';
+const PREVIEW_MS = 1500;
+// Voir le salon + lire l'historique : le bot n'a besoin de rien d'autre.
+const BOT_PERMISSIONS = String((1n << 10n) | (1n << 16n));
+
+// Les tests remplacent Discord par un faux serveur local.
+const testApi = app.isPackaged ? null : process.env.LIVECHAT_TEST_API;
+if (!app.isPackaged && process.env.LIVECHAT_USER_DATA) app.setPath('userData', process.env.LIVECHAT_USER_DATA);
+
+let config;
+let bot;
+let tray;
+let overlay = null;
+let overlayReady = false;
+let settings = null;
+let previewTimer = null;
+let quitting = false;
+
+const queue = new PlayQueue({ play: showItem, idle: hideOverlay });
+
+/* ---------- Fenêtre affichée par-dessus le reste ---------- */
+
+function currentDisplay() {
+  return screen.getAllDisplays().find((d) => d.id === config.values.displayId) ?? screen.getPrimaryDisplay();
+}
+
+function createOverlay() {
+  overlayReady = false;
+  overlay = new BrowserWindow({
+    ...overlayBounds(currentDisplay().workArea, config.values),
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    title: 'LiveChat',
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'overlay', 'preload.js'),
+      autoplayPolicy: 'no-user-gesture-required',
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  });
+  // Les clics traversent la fenêtre : elle ne gêne ni un jeu ni le bureau.
+  overlay.setIgnoreMouseEvents(true);
+  lockNavigation(overlay);
+  overlay.loadFile(path.join(__dirname, '..', 'overlay', 'overlay.html'));
+  overlay.webContents.on('did-finish-load', () => {
+    overlayReady = true;
+    sendOverlaySettings();
+    if (queue.current) showItem(queue.current);
+  });
+  overlay.webContents.on('render-process-gone', () => {
+    overlay.destroy();
+    if (quitting) return;
+    createOverlay();
+    queue.skip();
+  });
+}
+
+function raiseOverlay() {
+  overlay.setBounds(overlayBounds(currentDisplay().workArea, config.values));
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.showInactive();
+  overlay.moveTop();
+}
+
+function sendOverlaySettings() {
+  const { corner, volume, showCaption, imageSeconds, maxVideoSeconds } = config.values;
+  overlay.webContents.send('settings', { corner, volume, showCaption, imageSeconds, maxVideoSeconds });
+}
+
+function showItem(item) {
+  if (!overlayReady) return; // rejoué par did-finish-load
+  endPreview();
+  raiseOverlay();
+  overlay.webContents.send('play', item);
+  publishState();
+}
+
+function hideOverlay() {
+  if (overlayReady) {
+    overlay.webContents.send('stop');
+    overlay.hide();
+  }
+  publishState();
+}
+
+/** Montre brièvement l'emplacement réel pendant qu'on règle le coin ou la taille. */
+function previewPlacement() {
+  if (!overlayReady) return;
+  if (queue.current) return raiseOverlay();
+  clearTimeout(previewTimer);
+  raiseOverlay();
+  overlay.webContents.send('preview', true);
+  previewTimer = setTimeout(() => {
+    endPreview();
+    overlay.hide();
+  }, PREVIEW_MS);
+}
+
+function endPreview() {
+  clearTimeout(previewTimer);
+  overlay.webContents.send('preview', false);
+}
+
+/* ---------- Fenêtre de réglages ---------- */
+
+function openSettings() {
+  if (settings) {
+    if (settings.isMinimized()) settings.restore();
+    settings.show();
+    settings.focus();
+    return;
+  }
+  settings = new BrowserWindow({
+    width: 860,
+    height: 640,
+    minWidth: 720,
+    minHeight: 560,
+    useContentSize: true,
+    show: false,
+    title: 'LiveChat',
+    icon: path.join(ASSETS, 'icon.png'),
+    backgroundColor: '#1c2030',
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, '..', 'settings', 'preload.js'), spellcheck: false },
+  });
+  lockNavigation(settings);
+  settings.loadFile(path.join(__dirname, '..', 'settings', 'settings.html'));
+  settings.once('ready-to-show', () => settings.show());
+  settings.on('closed', () => {
+    settings = null;
+  });
+}
+
+function lockNavigation(window) {
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+}
+
+function describeState() {
+  const primary = screen.getPrimaryDisplay().id;
+  return {
+    settings: config.values,
+    hasToken: Boolean(config.token),
+    bot: bot.describe(),
+    playing: Boolean(queue.current),
+    waiting: queue.length,
+    display: currentDisplay().id,
+    displays: screen.getAllDisplays().map((d, i) => ({
+      id: d.id,
+      name: `Écran ${i + 1}${d.id === primary ? ' (principal)' : ''}`,
+      width: d.size.width,
+      height: d.size.height,
+    })),
+    skipShortcut: globalShortcut.isRegistered(SKIP_SHORTCUT) ? 'Ctrl + Alt + F10' : null,
+  };
+}
+
+function publishState() {
+  settings?.webContents.send('state', describeState());
+  refreshTray();
+}
+
+/* ---------- Actions ---------- */
+
+function applySettings(patch) {
+  const before = { ...config.values };
+  config.update(patch);
+  const now = config.values;
+  const changed = (...keys) => keys.some((k) => before[k] !== now[k]);
+
+  bot.channelId = now.channelId;
+  if (overlayReady) sendOverlaySettings();
+  if (changed('corner', 'size', 'margin', 'displayId')) previewPlacement();
+  if (changed('paused') && now.paused) queue.clear();
+  if (changed('autostart')) applyAutostart();
+  publishState();
+}
+
+function applyAutostart() {
+  if (!app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: config.values.autostart, args: ['--hidden'] });
+}
+
+function connectWith(input) {
+  const text = String(input ?? '').trim();
+  const invite = decodeInvite(text);
+  if (!invite && text.startsWith('livechat-')) return { error: 'Ce code est incomplet. Recopie-le en entier.' };
+  if (!text) return { error: 'Colle un code ou la clé du bot.' };
+  config.token = invite ? invite.token : text;
+  applySettings(
+    invite ? { guildId: invite.guildId, channelId: invite.channelId } : { guildId: null, channelId: null },
+  );
+  bot.connect(config.token);
+  return {};
+}
+
+function playTest() {
+  queue.push([
+    {
+      kind: 'video',
+      local: true,
+      sources: ['../assets/test.mp4'],
+      author: 'LiveChat',
+      text: "Voilà ce que ça donne quand quelqu'un poste une vidéo",
+    },
+  ]);
+}
+
+const actions = {
+  state: () => describeState(),
+  update: (patch) => applySettings(patch),
+  connect: (input) => connectWith(input),
+  disconnect: () => {
+    config.token = null;
+    applySettings({ guildId: null, channelId: null });
+    queue.clear();
+    bot.disconnect();
+  },
+  retry: () => bot.connect(config.token),
+  test: () => playTest(),
+  skip: () => queue.skip(),
+  copyInvite: () => {
+    const { guildId, channelId } = config.values;
+    if (!config.token || !guildId || !channelId) return false;
+    clipboard.writeText(encodeInvite({ token: config.token, guildId, channelId }));
+    return true;
+  },
+  openPortal: () => shell.openExternal(DEVELOPER_PORTAL),
+  addToServer: () => {
+    const id = bot.describe().applicationId;
+    if (!id) return;
+    const query = new URLSearchParams({ client_id: id, scope: 'bot', permissions: BOT_PERMISSIONS });
+    shell.openExternal(`https://discord.com/oauth2/authorize?${query}`);
+  },
+};
+
+/* ---------- Zone de notification ---------- */
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(ASSETS, process.platform === 'win32' ? 'icon.ico' : 'tray.png')));
+  tray.on('click', openSettings);
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const { paused } = config.values;
+  const label = { off: 'non connecté', connecting: 'connexion…', ready: 'connecté', error: 'problème de connexion' };
+  tray.setToolTip(`LiveChat : ${paused ? 'en pause' : label[bot.status]}`);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Réglages', click: openSettings },
+      { label: 'Passer ce média', enabled: Boolean(queue.current), click: () => queue.skip() },
+      { label: 'Pause', type: 'checkbox', checked: paused, click: () => applySettings({ paused: !paused }) },
+      { type: 'separator' },
+      { label: 'Quitter', click: () => app.quit() },
+    ]),
+  );
+}
+
+/* ---------- Démarrage ---------- */
+
+function start() {
+  Menu.setApplicationMenu(null);
+  const canEncrypt = safeStorage.isEncryptionAvailable();
+  config = new Config(path.join(app.getPath('userData'), 'config.json'), {
+    encrypt: (text) => (canEncrypt ? safeStorage.encryptString(text) : Buffer.from(text)).toString('base64'),
+    decrypt: (data) => {
+      const raw = Buffer.from(data, 'base64');
+      return canEncrypt ? safeStorage.decryptString(raw) : raw.toString();
+    },
+  });
+
+  bot = new Bot({ restOptions: testApi ? { api: testApi } : undefined });
+  bot.channelId = config.values.channelId;
+  bot.on('state', publishState);
+  bot.on('media', (items) => {
+    // En pause, on oublie les médias au lieu de tout déverser à la reprise.
+    if (!config.values.paused) queue.push(items);
+  });
+
+  for (const [name, action] of Object.entries(actions)) {
+    ipcMain.handle(name, (_event, argument) => action(argument));
+  }
+  ipcMain.on('done', (_event, id) => queue.done(id));
+
+  createOverlay();
+  createTray();
+  globalShortcut.register(SKIP_SHORTCUT, () => queue.skip());
+  for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) {
+    screen.on(event, () => {
+      if (queue.current) raiseOverlay();
+      publishState();
+    });
+  }
+
+  if (config.token) bot.connect(config.token);
+  refreshTray();
+  if (!process.argv.includes('--hidden') || !config.token) openSettings();
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', openSettings);
+  // Fermer les réglages laisse l'appli tourner en fond.
+  app.on('window-all-closed', () => {});
+  app.on('before-quit', () => {
+    quitting = true;
+    bot?.disconnect();
+  });
+  app.whenReady().then(start);
+} else {
+  app.quit();
+}

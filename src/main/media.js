@@ -1,0 +1,94 @@
+'use strict';
+
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|mkv)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|webp|avif|bmp|gif)$/i;
+
+// Hôtes que l'on accepte de contacter directement. Pour tout le reste, on ne
+// passe que par le proxy de Discord : sinon n'importe quel lien posté dans le
+// salon révélerait l'adresse IP de tout le monde à un site inconnu.
+const DIRECT_HOSTS = [
+  'cdn.discordapp.com',
+  'media.discordapp.net',
+  'tenor.com',
+  'giphy.com',
+  'klipy.com',
+];
+
+function parseUrl(value) {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+function isDirectHost(value) {
+  const url = parseUrl(value);
+  if (!url || url.protocol !== 'https:') return false;
+  return DIRECT_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
+}
+
+function kindOfAttachment({ contentType, name }) {
+  const type = (contentType || '').toLowerCase();
+  if (type.startsWith('video/')) return 'video';
+  if (type.startsWith('image/')) return type.startsWith('image/svg') ? null : 'image';
+  if (type) return null;
+  if (VIDEO_EXT.test(name || '')) return 'video';
+  if (IMAGE_EXT.test(name || '')) return 'image';
+  return null;
+}
+
+function embedSources(media) {
+  if (!media) return [];
+  const sources = [];
+  if (media.proxyURL) sources.push(media.proxyURL);
+  if (media.url && isDirectHost(media.url)) sources.push(media.url);
+  return [...new Set(sources)];
+}
+
+function fromEmbed(embed) {
+  const type = embed.data?.type;
+  // YouTube & co donnent un lecteur web sans version proxy : aucune source
+  // exploitable, donc rien n'est renvoyé.
+  const video = embedSources(embed.video);
+  if (video.length) return { kind: type === 'gifv' ? 'loop' : 'video', sources: video };
+  if (type === 'image') {
+    const image = embedSources(embed.image || embed.thumbnail);
+    if (image.length) return { kind: 'image', sources: image };
+  }
+  return null;
+}
+
+function captionOf(message) {
+  return (message.cleanContent || '')
+    .replace(/<a?:(\w+):\d+>/g, ':$1:')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+}
+
+/**
+ * Liste les médias affichables d'un message Discord, dans l'ordre.
+ * `key` est stable entre la création du message et ses mises à jour, car
+ * Discord ajoute souvent les aperçus de liens après coup.
+ */
+function extractMedia(message) {
+  const base = {
+    author: message.member?.displayName || message.author?.displayName || '',
+    text: captionOf(message),
+  };
+  const items = [];
+
+  for (const file of message.attachments?.values() ?? []) {
+    const kind = kindOfAttachment(file);
+    if (kind) items.push({ ...base, key: `${message.id}:a:${file.id}`, kind, sources: [file.url] });
+  }
+  for (const embed of message.embeds ?? []) {
+    const found = fromEmbed(embed);
+    if (found) items.push({ ...base, key: `${message.id}:e:${embed.url || found.sources[0]}`, ...found });
+  }
+  return items;
+}
+
+module.exports = { extractMedia };

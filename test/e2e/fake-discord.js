@@ -1,0 +1,99 @@
+'use strict';
+
+const http = require('node:http');
+const zlib = require('node:zlib');
+const { WebSocketServer } = require('ws');
+
+const BOT = { id: '100000000000000001', username: 'LiveChat', discriminator: '0', avatar: null, bot: true };
+const USER = { id: '100000000000000002', username: 'bob', global_name: 'Bob', discriminator: '0', avatar: null };
+const GUILD = '200000000000000001';
+const CHANNEL = '300000000000000001';
+const OTHER = '300000000000000002';
+
+/** Juste assez de l'API Discord pour connecter discord.js et poster des messages. */
+async function startFakeDiscord(files) {
+  let socketSend = null;
+  let closeWith = null;
+  let sequence = 0;
+  let messages = 0;
+
+  const server = http.createServer((req, res) => {
+    if (files[req.url]) {
+      const { type, body } = files[req.url];
+      res.writeHead(200, { 'content-type': type, 'content-length': body.length });
+      return res.end(body);
+    }
+    res.setHeader('content-type', 'application/json');
+    if (req.url.endsWith('/gateway/bot')) {
+      if (req.headers.authorization === 'Bot mauvaise.cle.ici') {
+        res.statusCode = 401;
+        return res.end('{"message":"401: Unauthorized","code":0}');
+      }
+      return res.end(JSON.stringify({
+        url: `ws://127.0.0.1:${server.address().port}`,
+        shards: 1,
+        session_start_limit: { total: 1000, remaining: 999, reset_after: 0, max_concurrency: 1 },
+      }));
+    }
+    res.statusCode = 404;
+    res.end('{"message":"404","code":0}');
+  });
+
+  new WebSocketServer({ server }).on('connection', (socket, req) => {
+    const deflate = req.url.includes('zlib-stream') ? zlib.createDeflate() : null;
+    let chunks = [];
+    deflate?.on('data', (c) => chunks.push(c));
+    const send = (payload) => {
+      const text = JSON.stringify(payload);
+      if (!deflate) return socket.send(text);
+      deflate.write(text);
+      deflate.flush(zlib.constants.Z_SYNC_FLUSH, () => {
+        const data = Buffer.concat(chunks);
+        chunks = [];
+        if (data.length) socket.send(data);
+      });
+    };
+    const dispatch = (t, d) => send({ op: 0, t, s: ++sequence, d });
+    send({ op: 10, d: { heartbeat_interval: 40_000 } });
+    socket.on('message', (raw) => {
+      const { op, d } = JSON.parse(raw);
+      if (op === 1) send({ op: 11 });
+      if (op === 6 || op === 2) {
+        socketSend = dispatch;
+        closeWith = (code) => socket.close(code);
+      }
+      if (op === 6) dispatch('RESUMED', {});
+      if (op !== 2) return;
+      if (d.token === 'sans.intent.actif') return socket.close(4014);
+      dispatch('READY', {
+        v: 10, user: BOT, guilds: [{ id: GUILD, unavailable: true }], session_id: 'x',
+        resume_gateway_url: `ws://127.0.0.1:${server.address().port}`, application: { id: BOT.id, flags: 0 }, shard: [0, 1],
+      });
+      const channel = (id, name, position) => ({ id, type: 0, name, position, permission_overwrites: [], parent_id: null });
+      dispatch('GUILD_CREATE', {
+        id: GUILD, name: 'La bande', owner_id: USER.id, member_count: 2, large: false, unavailable: false,
+        roles: [{ id: GUILD, name: '@everyone', permissions: '66560', position: 0, color: 0, hoist: false, managed: false, mentionable: false }],
+        emojis: [], features: [], stickers: [], voice_states: [], presences: [], threads: [], stage_instances: [], guild_scheduled_events: [],
+        channels: [channel(OTHER, 'général', 0), channel(CHANNEL, 'livechat', 1)],
+        members: [{ user: BOT, roles: [], joined_at: '2026-01-01T00:00:00Z', deaf: false, mute: false }],
+      });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  function post({ channel = CHANNEL, content = '', attachments = [], embeds = [], id, event = 'MESSAGE_CREATE' }) {
+    const messageId = id ?? String(((BigInt(Date.now()) - 1420070400000n) << 22n) + BigInt(++messages));
+    socketSend(event, {
+      id: messageId, channel_id: channel, guild_id: GUILD, author: USER, content,
+      member: { nick: 'Bobby', roles: [], joined_at: '2026-01-01T00:00:00Z', deaf: false, mute: false },
+      timestamp: new Date().toISOString(), edited_timestamp: null, tts: false, mention_everyone: false,
+      mentions: [], mention_roles: [], pinned: false, type: 0, embeds,
+      attachments: attachments.map((a, i) => ({ id: String(i + 1), size: 1, proxy_url: a.url, ...a })),
+    });
+    return messageId;
+  }
+  return { api: `${origin}/api`, origin, post, close: () => server.close(), drop: (code) => closeWith(code), GUILD, CHANNEL, OTHER };
+}
+
+module.exports = { startFakeDiscord };
