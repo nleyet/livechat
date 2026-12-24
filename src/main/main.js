@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const {
-  app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, safeStorage, screen, shell,
+  app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, net, safeStorage, screen, shell,
 } = require('electron');
 const { Config, encodeInvite, decodeInvite } = require('./config');
 const { Bot } = require('./bot');
@@ -301,7 +301,7 @@ function receive(items) {
     const resolved = await Promise.all(
       fresh.map(async ({ link, ...item }) => {
         if (!link) return [item];
-        const media = await resolveLink(link, { hosts: linkHosts });
+        const media = await resolveLink(link, { hosts: linkHosts, getPage: net.fetch });
         return media.map((m) => ({ ...item, ...m, text: item.text || m.text || '' }));
       }),
     );

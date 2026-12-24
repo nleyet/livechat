@@ -148,10 +148,14 @@ async function expandTikTok({ id }, fetch, hosts) {
 
 /* ---------- Résolution ---------- */
 
-/** Transforme un lien en médias prêts à jouer. Ne lève jamais d'erreur. */
-async function resolveLink(link, { fetch = globalThis.fetch, hosts = HOSTS } = {}) {
+/**
+ * Transforme un lien en médias prêts à jouer. Ne lève jamais d'erreur.
+ * `getPage` sert pour Twitter ; les liens courts gardent le `fetch` de Node,
+ * car celui d'Electron ne sait pas s'arrêter sur une redirection.
+ */
+async function resolveLink(link, { fetch = globalThis.fetch, getPage = fetch, hosts = HOSTS } = {}) {
   try {
-    if (link.site === 'twitter') return await resolveTweet(link, fetch, hosts);
+    if (link.site === 'twitter') return await resolveTweet(link, getPage, hosts);
     if (link.site === 'youtube') {
       const query = new URLSearchParams({
         enablejsapi: 1, controls: 0, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0,

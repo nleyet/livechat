@@ -40,6 +40,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(2000);
 
   let failures = 0;
+  let pageText = '';
   for (const [name, url] of Object.entries(LINKS)) {
     await overlay.evaluate(() => (window.log.length = 0));
     discord.post({ content: url });
@@ -60,6 +61,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         }
         return null;
       });
+      const seen = await app.evaluate(({ BrowserWindow }) => {
+        const frame = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).webContents.mainFrame.frames[0];
+        return frame?.executeJavaScript('document.body.innerText.slice(0, 300)').catch(() => '');
+      });
+      if (seen) pageText = seen;
     }
     const caption = await overlay.textContent('#caption');
     console.log(`${result ? 'ok   ' : 'ÉCHEC'} ${name} ${JSON.stringify(result)} ${JSON.stringify(caption)}`);
@@ -67,13 +73,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       if (!result) failures += 1;
       const log = await overlay.evaluate(() => window.log.slice(0, 25));
       console.log(log.map((l) => `      ${l}`).join('\n'));
-      const frames = await app.evaluate(async ({ BrowserWindow }) => {
-        const { mainFrame } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).webContents;
-        return Promise.all(mainFrame.frames.map(async (f) => [f.url, await f.executeJavaScript('document.body.innerText.slice(0, 300)').catch(String)]));
-      });
-      console.log(`      ${JSON.stringify(frames)}`);
+      console.log(`      texte du lecteur : ${JSON.stringify(pageText)}`);
     }
-    await settings.evaluate(() => window.livechat.skip());
+    // Un tweet peut contenir plusieurs médias : on vide la file avant la suite.
+    while ((await settings.evaluate(() => window.livechat.state())).playing) await settings.evaluate(() => window.livechat.skip());
+    pageText = '';
     await sleep(500);
   }
   await app.close();
