@@ -1,0 +1,25 @@
+name: Liens réels
+
+# Contrôle manuel : les vrais sites changent et peuvent bloquer GitHub.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['liens-*']
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node test/e2e/live.js
+        env:
+          VERBOSE: 1

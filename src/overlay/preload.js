@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('livechat', {
       ipcRenderer.on(channel, (_event, value) => listener(value));
     }
   },
+  setEmbedVolume: () => ipcRenderer.invoke('embed-volume'),
   done: (id) => ipcRenderer.send('done', id),
 });

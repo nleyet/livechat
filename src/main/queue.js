@@ -19,13 +19,16 @@ class PlayQueue {
     return this.#waiting.length;
   }
 
+  /** Retient un média reçu ; renvoie `false` s'il l'avait déjà été. */
+  remember(key) {
+    if (this.#seen.has(key)) return false;
+    this.#seen.add(key);
+    if (this.#seen.size > MAX_SEEN) this.#seen.delete(this.#seen.values().next().value);
+    return true;
+  }
+
   push(items) {
     for (const item of items) {
-      if (item.key) {
-        if (this.#seen.has(item.key)) continue;
-        this.#seen.add(item.key);
-        if (this.#seen.size > MAX_SEEN) this.#seen.delete(this.#seen.values().next().value);
-      }
       if (this.#waiting.length < MAX_WAITING) this.#waiting.push({ ...item, id: this.#nextId++ });
     }
     if (!this.current) this.#advance();

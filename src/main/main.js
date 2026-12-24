@@ -8,6 +8,7 @@ const { Config, encodeInvite, decodeInvite } = require('./config');
 const { Bot } = require('./bot');
 const { PlayQueue } = require('./queue');
 const { overlayBounds } = require('./placement');
+const { HOSTS, resolveLink } = require('./links');
 
 const ASSETS = path.join(__dirname, '..', 'assets');
 const SKIP_SHORTCUT = 'Control+Alt+F10';
@@ -18,6 +19,8 @@ const BOT_PERMISSIONS = String((1n << 10n) | (1n << 16n));
 
 // Les tests remplacent Discord par un faux serveur local.
 const testApi = app.isPackaged ? null : process.env.LIVECHAT_TEST_API;
+const testLinks = app.isPackaged ? null : process.env.LIVECHAT_TEST_LINKS;
+const linkHosts = testLinks ? Object.fromEntries(Object.keys(HOSTS).map((k) => [k, `${testLinks}/${k}`])) : HOSTS;
 if (!app.isPackaged && process.env.LIVECHAT_USER_DATA) app.setPath('userData', process.env.LIVECHAT_USER_DATA);
 
 let config;
@@ -63,6 +66,7 @@ function createOverlay() {
   // Les clics traversent la fenêtre : elle ne gêne ni un jeu ni le bureau.
   overlay.setIgnoreMouseEvents(true);
   lockNavigation(overlay);
+  identifyToYouTube(overlay.webContents.session);
   overlay.loadFile(path.join(__dirname, '..', 'overlay', 'overlay.html'));
   overlay.webContents.on('did-finish-load', () => {
     overlayReady = true;
@@ -121,6 +125,35 @@ function previewPlacement() {
 function endPreview() {
   clearTimeout(previewTimer);
   overlay.webContents.send('preview', false);
+}
+
+/**
+ * YouTube refuse les lecteurs intégrés qui ne s'identifient pas (erreur 153).
+ * Une appli de bureau doit envoyer son identifiant dans l'en-tête Referer.
+ */
+function identifyToYouTube(session) {
+  session.webRequest.onBeforeSendHeaders({ urls: [`${HOSTS.youtube}/embed/*`] }, (details, callback) => {
+    callback({ requestHeaders: { ...details.requestHeaders, Referer: 'https://fr.lenyet.livechat/' } });
+  });
+}
+
+/** Le lecteur TikTok n'offre pas de réglage du volume : on l'applique dans sa page. */
+async function setEmbedVolume() {
+  const frames = overlay.webContents.mainFrame.frames.filter((f) => f.url.startsWith(`${linkHosts.tiktok}/player/`));
+  const script = `(() => {
+    window.livechatVolume = ${config.values.volume / 100};
+    const apply = () => {
+      for (const media of document.querySelectorAll('video, audio')) {
+        if (media.volume !== window.livechatVolume) media.volume = window.livechatVolume;
+      }
+    };
+    if (!window.livechatReady) {
+      window.livechatReady = true;
+      for (const event of ['loadedmetadata', 'play', 'volumechange']) document.addEventListener(event, apply, true);
+    }
+    apply();
+  })()`;
+  await Promise.all(frames.map((f) => f.executeJavaScript(script).catch(() => {})));
 }
 
 /* ---------- Fenêtre de réglages ---------- */
@@ -192,6 +225,7 @@ function applySettings(patch) {
 
   bot.channelId = now.channelId;
   if (overlayReady) sendOverlaySettings();
+  if (changed('volume') && queue.current?.site === 'tiktok') setEmbedVolume();
   if (changed('corner', 'size', 'margin', 'displayId')) previewPlacement();
   if (changed('paused') && now.paused) queue.clear();
   if (changed('autostart')) applyAutostart();
@@ -256,6 +290,26 @@ const actions = {
   },
 };
 
+/* ---------- Réception ---------- */
+
+let incoming = Promise.resolve();
+
+/** Résout les liens un message après l'autre, pour jouer dans l'ordre du salon. */
+function receive(items) {
+  incoming = incoming.then(async () => {
+    const fresh = items.filter((item) => queue.remember(item.key));
+    const resolved = await Promise.all(
+      fresh.map(async ({ link, ...item }) => {
+        if (!link) return [item];
+        const media = await resolveLink(link, { hosts: linkHosts });
+        return media.map((m) => ({ ...item, ...m, text: item.text || m.text || '' }));
+      }),
+    );
+    // En pause, on oublie les médias au lieu de tout déverser à la reprise.
+    if (!config.values.paused) queue.push(resolved.flat());
+  });
+}
+
 /* ---------- Zone de notification ---------- */
 
 function createTray() {
@@ -295,14 +349,12 @@ function start() {
   bot = new Bot({ restOptions: testApi ? { api: testApi } : undefined });
   bot.channelId = config.values.channelId;
   bot.on('state', publishState);
-  bot.on('media', (items) => {
-    // En pause, on oublie les médias au lieu de tout déverser à la reprise.
-    if (!config.values.paused) queue.push(items);
-  });
+  bot.on('media', receive);
 
   for (const [name, action] of Object.entries(actions)) {
     ipcMain.handle(name, (_event, argument) => action(argument));
   }
+  ipcMain.handle('embed-volume', setEmbedVolume);
   ipcMain.on('done', (_event, id) => queue.done(id));
 
   createOverlay();

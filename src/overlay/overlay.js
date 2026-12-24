@@ -2,6 +2,8 @@
 
 const LOAD_TIMEOUT_MS = 20_000;
 const STALL_TIMEOUT_MS = 15_000;
+// Un direct ou un film de deux heures ne doit pas squatter l'écran.
+const EMBED_MAX_SECONDS = 600;
 
 const card = document.getElementById('card');
 const holder = document.getElementById('media');
@@ -11,13 +13,14 @@ const text = document.getElementById('text');
 const preview = document.getElementById('preview');
 
 let settings = { corner: 'bottom-right', volume: 50, showCaption: true, imageSeconds: 6, maxVideoSeconds: 0 };
-let playback = null; // { item, element, width, height, timers }
+let playback = null; // { item, element, player, width, height, timers }
 
 function stop() {
   if (!playback) return;
   for (const timer of playback.timers) clearTimeout(timer);
-  const { element } = playback;
+  const { element, player } = playback;
   playback = null;
+  player?.destroy();
   if (element instanceof HTMLVideoElement) {
     element.pause();
     element.removeAttribute('src');
@@ -51,6 +54,52 @@ function layout() {
 
 function play(item) {
   stop();
+  if (item.kind === 'embed') playEmbed(item);
+  else playFile(item);
+}
+
+/** Lecteur officiel de YouTube ou TikTok, piloté par messages. */
+function playEmbed(item) {
+  const element = document.createElement('iframe');
+  element.allow = 'autoplay; encrypted-media';
+  const [width, height] = item.vertical ? [9, 16] : [16, 9];
+  const current = { item, element, width, height, timers: new Set() };
+  playback = current;
+
+  const finish = () => playback === current && livechat.done(item.id);
+  const after = (ms) => {
+    const timer = setTimeout(finish, ms);
+    current.timers.add(timer);
+    return timer;
+  };
+
+  let limited = false;
+  let stallTimer = after(LOAD_TIMEOUT_MS);
+  current.player = createEmbedPlayer(item.site, element, {
+    volume: () => settings.volume,
+    ready: () => card.classList.remove('loading'),
+    playing: () => {
+      clearTimeout(stallTimer);
+      if (limited) return;
+      limited = true;
+      after((item.photo ? settings.imageSeconds : settings.maxVideoSeconds || EMBED_MAX_SECONDS) * 1000);
+    },
+    buffering: () => {
+      clearTimeout(stallTimer);
+      stallTimer = after(STALL_TIMEOUT_MS);
+    },
+    ended: finish,
+    failed: finish,
+  });
+
+  card.classList.add('loading');
+  card.hidden = false;
+  element.src = item.sources[0];
+  holder.replaceChildren(element);
+  layout();
+}
+
+function playFile(item) {
   const isVideo = item.kind !== 'image';
   const element = document.createElement(isVideo ? 'video' : 'img');
   const current = { item, element, timers: new Set() };
@@ -121,6 +170,7 @@ livechat.on('settings', (next) => {
   settings = next;
   document.body.dataset.corner = settings.corner;
   if (playback?.element instanceof HTMLVideoElement) playback.element.volume = settings.volume / 100;
+  playback?.player?.setVolume(settings.volume);
   layout();
 });
 livechat.on('play', play);

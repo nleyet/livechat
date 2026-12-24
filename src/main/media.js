@@ -1,5 +1,7 @@
 'use strict';
 
+const { findLinks, parseLink } = require('./links');
+
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|mkv)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp|avif|bmp|gif)$/i;
 
@@ -48,8 +50,8 @@ function embedSources(media) {
 
 function fromEmbed(embed) {
   const type = embed.data?.type;
-  // YouTube & co donnent un lecteur web sans version proxy : aucune source
-  // exploitable, donc rien n'est renvoyé.
+  // Un lecteur web (Vimeo, Dailymotion…) n'a pas de version proxy : aucune
+  // source exploitable, donc rien n'est renvoyé.
   const video = embedSources(embed.video);
   if (video.length) return { kind: type === 'gifv' ? 'loop' : 'video', sources: video };
   if (type === 'image') {
@@ -72,6 +74,7 @@ function captionOf(message) {
  * Liste les médias affichables d'un message Discord, dans l'ordre.
  * `key` est stable entre la création du message et ses mises à jour, car
  * Discord ajoute souvent les aperçus de liens après coup.
+ * Un lien Twitter, YouTube ou TikTok donne `{ link }`, à passer à `resolveLink`.
  */
 function extractMedia(message) {
   const base = {
@@ -84,7 +87,11 @@ function extractMedia(message) {
     const kind = kindOfAttachment(file);
     if (kind) items.push({ ...base, key: `${message.id}:a:${file.id}`, kind, sources: [file.url] });
   }
+  for (const link of findLinks(message.content)) {
+    items.push({ ...base, key: `${message.id}:l:${link.site}:${link.id}`, link });
+  }
   for (const embed of message.embeds ?? []) {
+    if (parseLink(embed.url)) continue; // déjà traité comme lien
     const found = fromEmbed(embed);
     if (found) items.push({ ...base, key: `${message.id}:e:${embed.url || found.sources[0]}`, ...found });
   }
