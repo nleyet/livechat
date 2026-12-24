@@ -24,7 +24,9 @@ Le repo est privé, donc tes amis n'ont pas accès à la page Releases. Envoie-l
 - `Ctrl + Alt + F10` passe le média en cours.
 - En pause, les médias reçus sont ignorés, pas gardés pour plus tard.
 - Les jeux en plein écran exclusif masquent les autres fenêtres. Mets le jeu en « fenêtré sans bordure ».
-- Les liens YouTube, TikTok, etc. ne sont pas lus : seulement les fichiers envoyés, les gifs Discord et les liens directs vers un média.
+- Les liens Twitter / X (vidéos, gifs, photos), YouTube et TikTok sont lus. Les vidéos YouTube et TikTok s'arrêtent au bout de 10 minutes maximum, et celles dont l'auteur interdit la lecture hors du site sont passées.
+- Instagram, Twitch, etc. ne sont pas lus. Les liens directs vers un média, si.
+- Quand Twitter refuse de donner un tweet, l'appli passe par [FxTwitter](https://github.com/FxEmbed/FxEmbed), un service tiers gratuit.
 
 ## Développer
 
@@ -33,6 +35,7 @@ npm install
 npm start           # lancer l'appli
 npm test            # tests unitaires
 npm run test:e2e    # la vraie appli face à un faux Discord local
+node test/e2e/live.js   # de vrais liens, contre les vrais sites
 npm run dist        # installeur dans dist/ (sous Windows)
 ```
 
@@ -40,9 +43,11 @@ npm run dist        # installeur dans dist/ (sous Windows)
 | --- | --- |
 | `src/main/bot.js` | connexion à Discord |
 | `src/main/media.js` | trouve les médias dans un message |
+| `src/main/links.js` | liens Twitter, YouTube et TikTok |
 | `src/main/queue.js` | file de lecture |
 | `src/main/main.js` | fenêtres, icône, actions |
 | `src/overlay/` | la vidéo affichée par-dessus l'écran |
+| `src/overlay/embeds.js` | dialogue avec les lecteurs YouTube et TikTok |
 | `src/settings/` | la fenêtre de réglages |
 
 Pour publier une version : change `version` dans `package.json` et pousse sur `main`. GitHub Actions teste, construit et publie l'installeur.
