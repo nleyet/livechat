@@ -1,7 +1,7 @@
 {
   "name": "livechat",
   "productName": "LiveChat",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Affiche sur l'écran les vidéos, gifs et photos postés dans un salon Discord",
   "author": "lenyet",
   "license": "AGPL-3.0-only",
