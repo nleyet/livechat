@@ -277,7 +277,19 @@ async function main() {
     await sleep(3000);
     discord.post({ attachments: [file('tall.mp4', 'video/mp4')] });
     await until('lecture fenêtre fermée, après une coupure réseau', async () => (await video())?.time > 0.1, 15_000);
-    await app.close();
+    // Quitte en pleine lecture, avec une fermeture lente comme sous Windows :
+    // une minuterie oubliée y toucherait une fenêtre détruite et bloquerait tout.
+    await app.evaluate(({ app: a }) => {
+      let delayed = false;
+      a.on('will-quit', (event) => {
+        if (delayed) return;
+        event.preventDefault();
+        delayed = true;
+        setTimeout(() => a.quit(), 400);
+      });
+    });
+    await Promise.race([app.close(), sleep(10_000).then(() => { throw new Error("L'appli ne se ferme pas en pleine lecture"); })]);
+    console.log('  ok  fermeture en pleine lecture');
 
     ({ app, page } = await launch('--hidden'));
     await page('overlay.html');

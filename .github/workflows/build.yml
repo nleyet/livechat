@@ -23,6 +23,7 @@ jobs:
       - run: npm run test:e2e
       - run: npm run dist
       - name: Installer et lancer l'appli
+        timeout-minutes: 3
         shell: pwsh
         run: |
           $setup = Get-Item dist/LiveChat-Setup-*.exe
@@ -35,6 +36,7 @@ jobs:
         shell: bash
         run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
       - name: Vérifier une vraie mise à jour automatique
+        timeout-minutes: 6
         shell: pwsh
         run: |
           $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter LiveChat.exe | Select-Object -First 1

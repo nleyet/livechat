@@ -119,7 +119,7 @@ function showItem(item) {
  * pendant la lecture.
  */
 function watchCursor() {
-  if (cursorTimer) return;
+  if (cursorTimer || quitting) return;
   let wasInside = false;
   cursorTimer = setInterval(() => {
     const cursor = screen.getCursorScreenPoint();
@@ -422,7 +422,7 @@ function start() {
 
   if (config.token) bot.connect(config.token);
   if (app.isPackaged) {
-    updater = new Updater({ config, isIdle: () => !queue.current && !settings });
+    updater = new Updater({ config, isIdle: () => !quitting && !queue.current && !settings });
     updater.on('state', publishState);
     updater.start();
   }
@@ -438,6 +438,9 @@ if (app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => {
     quitting = true;
+    // Ces minuteries toucheraient une fenêtre déjà détruite.
+    clearInterval(cursorTimer);
+    clearTimeout(previewTimer);
     bot?.disconnect();
   });
   app.whenReady().then(start);
