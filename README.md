@@ -10,7 +10,7 @@
 
 ## Avertissement
 
-Ce projet est ENTIÈREMENT vibecodé, je l'ai rendu open-source dans le cas où quelqu'un souhaiterait le self-host, ou pour l'améliorer, jouer avec son groupe d'amis... sans avoir à dépenser 20€ dans un abonnement Claude
+Ce projet est ENTIÈREMENT vibecodé, je l'ai rendu open-source dans le cas où quelqu'un souhaiterait s'en servir pour s'amuser ou comme base sans avoir à dépenser 20€ dans un abonnement Claude
 
 </div>
 
