@@ -3,8 +3,6 @@ name: Liens réels
 # Contrôle manuel : les vrais sites changent et peuvent bloquer GitHub.
 on:
   workflow_dispatch:
-  push:
-    branches: ['liens-*']
 
 permissions:
   contents: read
