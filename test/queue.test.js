@@ -22,10 +22,9 @@ test('joue un seul média à la fois puis passe au suivant', () => {
   assert.deepEqual(played, ['a', 'b', 'c']);
 });
 
-test('ignore les doublons et les fins de lecture en retard', () => {
+test('ignore les fins de lecture en retard', () => {
   const { queue, played } = setup();
   queue.push([{ key: 'a' }, { key: 'b' }, { key: 'c' }]);
-  queue.push([{ key: 'a' }]);
   const { id } = queue.current;
   queue.skip();
   queue.done(id);
@@ -41,4 +40,10 @@ test('limite la file en cas de spam, et clear vide tout', () => {
   assert.equal(queue.length, 0);
   assert.equal(queue.current, null);
   assert.equal(idles(), 1);
+});
+
+test('ne retient un média qu’une fois', () => {
+  const { queue } = setup();
+  assert.equal(queue.remember('a'), true);
+  assert.equal(queue.remember('a'), false);
 });

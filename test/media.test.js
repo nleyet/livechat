@@ -5,6 +5,7 @@ const { extractMedia } = require('../src/main/media');
 
 const message = ({ attachments = [], embeds = [], content = '' } = {}) => ({
   id: '1',
+  content,
   cleanContent: content,
   author: { displayName: 'Bob' },
   member: { displayName: 'Bobby' },
@@ -53,9 +54,20 @@ test('ne contacte jamais directement un site inconnu', () => {
   assert.deepEqual(extractMedia(message({ embeds })), []);
 });
 
-test('ignore YouTube et les vignettes d’articles', () => {
+test('un lien pris en charge ne passe qu’une fois, malgré son aperçu', () => {
+  const url = 'https://x.com/bob/status/123';
+  const items = extractMedia(message({
+    content: `mdr ${url}`,
+    embeds: [{ type: 'rich', url, video: { proxyURL: 'https://images-ext-1.discordapp.net/v.mp4' } }],
+  }));
+  assert.equal(items.length, 1);
+  assert.deepEqual(items[0].link, { site: 'twitter', id: '123' });
+  assert.equal(items[0].text, 'mdr');
+});
+
+test('ignore les vignettes d’articles et les lecteurs inconnus', () => {
   const embeds = [
-    { type: 'video', url: 'https://youtu.be/x', video: { url: 'https://www.youtube.com/embed/x' }, thumbnail: { proxyURL: 'https://images-ext-1.discordapp.net/t.jpg' } },
+    { type: 'video', url: 'https://vimeo.com/1', video: { url: 'https://player.vimeo.com/1' }, thumbnail: { proxyURL: 'https://images-ext-1.discordapp.net/t.jpg' } },
     { type: 'article', url: 'https://lemonde.fr', thumbnail: { proxyURL: 'https://images-ext-1.discordapp.net/a.jpg' } },
   ];
   assert.deepEqual(extractMedia(message({ embeds })), []);

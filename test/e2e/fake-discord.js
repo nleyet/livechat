@@ -18,8 +18,9 @@ async function startFakeDiscord(files) {
   let messages = 0;
 
   const server = http.createServer((req, res) => {
-    if (files[req.url]) {
-      const { type, body } = files[req.url];
+    const file = files[req.url.split('?')[0]];
+    if (file) {
+      const { type, body } = file;
       res.writeHead(200, { 'content-type': type, 'content-length': body.length });
       return res.end(body);
     }

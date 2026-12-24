@@ -25,19 +25,40 @@ async function until(label, check, timeout = 10_000) {
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'livechat-e2e-'));
   const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name));
-  const discord = await startFakeDiscord({
+  // Faux lecteurs qui parlent le même protocole que YouTube et TikTok.
+  const embed = (script) => ({ type: 'text/html', body: Buffer.from(`<video src="/tall.mp4" muted></video><script>
+    const v = document.querySelector('video'); const say = (m) => parent.postMessage(m, '*');
+    window.calls = []; ${script}</script>`) });
+  const files = {
+    '/links/youtube/embed/jNQXAC9IVRw': embed(`let on = false;
+      addEventListener('message', (e) => { const m = JSON.parse(e.data);
+        if (m.event === 'listening' && !on) { on = true; setTimeout(() => say(JSON.stringify({ event: 'onReady' })), 50); }
+        if (m.event === 'command') calls.push(m.func + ':' + m.args);
+        if (m.func === 'playVideo') { say(JSON.stringify({ event: 'infoDelivery', info: { playerState: 1 } }));
+          setTimeout(() => say(JSON.stringify({ event: 'infoDelivery', info: { playerState: 0 } })), 1500); } });`),
+    '/links/tiktok/player/v1/6718335390845095173': embed(`
+      addEventListener('message', (e) => { calls.push(e.data.type);
+        if (e.data.type === 'play') { calls.push('volume:' + v.volume); v.play(); say({ type: 'onStateChange', value: 1, 'x-tiktok-player': true }); } });
+      onload = () => say({ type: 'onPlayerReady', 'x-tiktok-player': true });`),
+  };
+  const discord = await startFakeDiscord(Object.assign(files, {
     '/large.mp4': { type: 'video/mp4', body: fixture('large.mp4') },
     '/tall.mp4': { type: 'video/mp4', body: fixture('tall.mp4') },
     '/icon.png': { type: 'image/png', body: fs.readFileSync(path.join(ROOT, 'src/assets/icon.png')) },
     '/broken.mp4': { type: 'video/mp4', body: Buffer.from('pas une vidéo') },
-  });
+  }));
+  files['/links/tweet/tweet-result'] = { type: 'application/json', body: Buffer.from(JSON.stringify({
+    __typename: 'Tweet', text: 'Un tweet drôle https://t.co/x', mediaDetails: [
+      { type: 'video', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 1, url: `${discord.origin}/tall.mp4` }] } },
+    ],
+  })) };
   const file = (name, type) => ({ filename: name, content_type: type, url: `${discord.origin}/${name}` });
 
   const launch = async (...extra) => {
     const app = await electron.launch({
       executablePath: require('electron'),
       args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ROOT, ...extra],
-      env: { ...process.env, LIVECHAT_TEST_API: discord.api, LIVECHAT_USER_DATA: path.join(work, 'data') },
+      env: { ...process.env, LIVECHAT_TEST_API: discord.api, LIVECHAT_TEST_LINKS: `${discord.origin}/links`, LIVECHAT_USER_DATA: path.join(work, 'data') },
     });
     const page = async (name) => {
       let found;
@@ -121,6 +142,27 @@ async function main() {
     ] });
     await until('gif ajouté après coup, muet', async () => (await video())?.muted === true);
     await until('gif terminé', async () => !(await visible()));
+
+    console.log('Liens');
+    const calls = () => app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay'));
+      return w.webContents.mainFrame.frames[0]?.executeJavaScript('window.calls') ?? [];
+    }).catch(() => []);
+    await update({ volume: 35 });
+    discord.post({ content: 'https://x.com/bob/status/123' });
+    await until('tweet lu avec son texte', async () =>
+      (await video())?.time > 0.1 && (await overlay.textContent('#text')) === 'Un tweet drôle');
+    await settings.click('#skip');
+    discord.post({ content: 'https://youtu.be/jNQXAC9IVRw' });
+    await until('YouTube : volume réglé avant la lecture', async () => {
+      const list = (await calls()).join(' ');
+      return /setVolume:35.*playVideo/.test(list);
+    });
+    await until('YouTube : fini tout seul', async () => !(await visible()));
+    discord.post({ content: 'https://www.tiktok.com/@bob/video/6718335390845095173' });
+    await until('TikTok : volume réglé avant la lecture', async () => (await calls()).includes('volume:0.35'));
+    await shot(overlay, '8-tiktok');
+    await settings.click('#skip');
 
     await settings.check('[data-setting="paused"]');
     discord.post({ attachments: [file('tall.mp4', 'video/mp4')] });
