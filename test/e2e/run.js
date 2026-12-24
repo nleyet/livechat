@@ -146,7 +146,12 @@ async function main() {
     console.log('Liens');
     const calls = () => app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay'));
-      return w.webContents.mainFrame.frames[0]?.executeJavaScript('window.calls') ?? [];
+      const frame = w.webContents.mainFrame.frames[0];
+      // Le lecteur peut être encore vide, ou se fermer avant d'avoir répondu.
+      return frame ? Promise.race([
+        frame.executeJavaScript('window.calls ?? []'),
+        new Promise((r) => setTimeout(r, 1000, [])),
+      ]) : [];
     }).catch(() => []);
     await update({ volume: 35 });
     discord.post({ content: 'https://x.com/bob/status/123' });
