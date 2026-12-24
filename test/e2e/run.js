@@ -270,6 +270,16 @@ async function main() {
     await until('déconnecté', async () => /Non connecté/.test(await settings.textContent('#status')));
     await connect(code);
     await until("connexion par code d'invitation", async () => /Écoute #livechat/.test(await settings.textContent('#status')));
+    for (const id of ['#guild', '#channel', '#add-server', '#copy-invite']) {
+      assert.equal(await settings.isVisible(id), false, `${id} doit être caché à un invité`);
+    }
+    await shot(settings, '12-invite');
+    await update({ guest: false, channelId: discord.OTHER });
+    assert.equal(await settings.evaluate(() => window.livechat.copyInvite()), false);
+    const locked = await settings.evaluate(() => window.livechat.state());
+    assert.equal(locked.settings.guest, true);
+    assert.equal(locked.settings.channelId, discord.CHANNEL);
+    console.log("  ok  un invité ne peut ni changer de salon ni inviter");
 
     console.log('En fond');
     await settings.close();

@@ -5,6 +5,9 @@ const fs = require('node:fs');
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 const DEFAULTS = {
+  // Arrivé avec un code d'invitation : le salon et les invitations sont gérés
+  // par la personne qui a entré la clé du bot.
+  guest: false,
   guildId: null,
   channelId: null,
   displayId: null,
@@ -26,6 +29,7 @@ const boolean = (v) => typeof v === 'boolean';
 const snowflake = (v) => v === null || (typeof v === 'string' && /^\d{5,25}$/.test(v));
 
 const VALID = {
+  guest: boolean,
   guildId: snowflake,
   channelId: snowflake,
   displayId: (v) => v === null || typeof v === 'number',

@@ -281,6 +281,15 @@ function applyAutostart() {
   app.setLoginItemSettings({ openAtLogin: config.values.autostart, args: ['--hidden'] });
 }
 
+/** Réglages venant de l'interface : un invité ne choisit pas le salon. */
+function updateFromUser({ guest, triedUpdate, ...patch }) {
+  if (config.values.guest) {
+    delete patch.guildId;
+    delete patch.channelId;
+  }
+  applySettings(patch);
+}
+
 function connectWith(input) {
   const text = String(input ?? '').trim();
   const invite = decodeInvite(text);
@@ -288,7 +297,9 @@ function connectWith(input) {
   if (!text) return { error: 'Colle un code ou la clé du bot.' };
   config.token = invite ? invite.token : text;
   applySettings(
-    invite ? { guildId: invite.guildId, channelId: invite.channelId } : { guildId: null, channelId: null },
+    invite
+      ? { guest: true, guildId: invite.guildId, channelId: invite.channelId }
+      : { guest: false, guildId: null, channelId: null },
   );
   bot.connect(config.token);
   return {};
@@ -308,11 +319,11 @@ function playTest() {
 
 const actions = {
   state: () => describeState(),
-  update: (patch) => applySettings(patch),
+  update: (patch) => updateFromUser(patch),
   connect: (input) => connectWith(input),
   disconnect: () => {
     config.token = null;
-    applySettings({ guildId: null, channelId: null });
+    applySettings({ guest: false, guildId: null, channelId: null });
     queue.clear();
     bot.disconnect();
   },
@@ -320,15 +331,15 @@ const actions = {
   test: () => playTest(),
   skip: () => queue.skip(),
   copyInvite: () => {
-    const { guildId, channelId } = config.values;
-    if (!config.token || !guildId || !channelId) return false;
+    const { guest, guildId, channelId } = config.values;
+    if (guest || !config.token || !guildId || !channelId) return false;
     clipboard.writeText(encodeInvite({ token: config.token, guildId, channelId }));
     return true;
   },
   openPortal: () => shell.openExternal(DEVELOPER_PORTAL),
   addToServer: () => {
     const id = bot.describe().applicationId;
-    if (!id) return;
+    if (!id || config.values.guest) return;
     const query = new URLSearchParams({ client_id: id, scope: 'bot', permissions: BOT_PERMISSIONS });
     shell.openExternal(`https://discord.com/oauth2/authorize?${query}`);
   },

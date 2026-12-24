@@ -34,7 +34,7 @@ function statusText({ settings, hasToken, bot }, channel) {
   if (!hasToken) return 'Non connecté';
   if (bot.status === 'error') return 'Problème de connexion';
   if (bot.status !== 'ready') return 'Connexion à Discord…';
-  if (!settings.channelId) return 'Choisis un salon à écouter';
+  if (!settings.channelId && !settings.guest) return 'Choisis un salon à écouter';
   if (!channel) return 'Salon introuvable';
   return settings.paused ? `En pause (#${channel.name})` : `Écoute #${channel.name}`;
 }
@@ -91,10 +91,17 @@ function renderConnection({ settings, hasToken, bot }, guild, channel) {
   const ready = bot.status === 'ready';
   $('setup').hidden = hasToken;
   $('connected').hidden = !hasToken;
-  $('invite').hidden = !(ready && channel);
+  const { guest } = settings;
+  $('invite').hidden = guest || !(ready && channel);
+  $('channel-fields').hidden = guest;
+  $('add-server').hidden = guest;
+  $('guest-note').hidden = !(guest && ready);
+  $('guest-note').textContent = channel
+    ? `Tu écoutes #${channel.name} sur ${guild.name}. Seule la personne qui a créé le bot peut changer de salon ou inviter des gens.`
+    : "Le salon de ton code n'existe plus, ou le bot n'y a plus accès. Demande un nouveau code, puis déconnecte-toi pour le coller.";
   $('bot-name').textContent = bot.botName ? `Connecté avec ${bot.botName}` : 'Connexion à Discord';
   $('problem').textContent = bot.problem ?? '';
-  $('no-guild').hidden = !(ready && bot.guilds.length === 0);
+  $('no-guild').hidden = guest || !(ready && bot.guilds.length === 0);
   $('add-server').disabled = !ready;
   $('retry').hidden = bot.status !== 'error';
   fillSelect($('guild'), bot.guilds, guild?.id, 'Choisis un serveur');

@@ -46,6 +46,8 @@ Il n'y a pas de serveur à héberger, mais il faut votre propre bot Discord, gra
 4. Dans LiveChat, onglet Connexion, collez la clé, cliquez sur « Ajouter le bot à un serveur », puis choisissez le serveur et le salon.
 5. Cliquez sur « Copier le code d'invitation » et envoyez-le à vos amis.
 
+Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autres gens depuis l'appli. Si vous changez de salon, redonnez-leur un code.
+
 > [!WARNING]
 > Le code d'invitation contient la clé du bot. Ne le donnez qu'à des gens de confiance, jamais dans un salon public. S'il fuite, « Reset Token » sur le portail le rend inutilisable.
 
