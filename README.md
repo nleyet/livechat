@@ -52,7 +52,7 @@ Il n'y a pas de serveur à héberger, mais il faut votre propre bot Discord, gra
 ## Bon à savoir
 
 - Fermer la fenêtre laisse l'appli tourner. Pour la quitter : clic droit sur l'icône près de l'horloge.
-- `Ctrl + Alt + F10` passe le média en cours.
+- Pour passer un média, survolez-le et cliquez sur « Passer », ou faites `Ctrl + Alt + F10`. Partout ailleurs, les clics traversent la vidéo.
 - En pause, les médias reçus sont ignorés, pas gardés pour plus tard.
 - Un jeu en plein écran exclusif cache la vidéo. Mettez-le en « fenêtré sans bordure ».
 - Les vidéos YouTube et TikTok s'arrêtent au bout de 10 minutes. Celles dont l'auteur interdit la lecture hors du site sont passées.

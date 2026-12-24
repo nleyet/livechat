@@ -187,6 +187,39 @@ async function main() {
     await shot(overlay, '8-tiktok');
     await settings.click('#skip');
 
+    console.log('Bouton au survol');
+    // Remplace la souris par une position choisie, relative à la fenêtre.
+    const cursor = (point) => app.evaluate(({ BrowserWindow, screen }, at) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay'));
+      if (!global.clicks) {
+        global.clicks = [];
+        const original = w.setIgnoreMouseEvents.bind(w);
+        w.setIgnoreMouseEvents = (ignore) => { global.clicks.push(!ignore); original(ignore); };
+      }
+      const { x, y } = w.getBounds();
+      screen.getCursorScreenPoint = () => ({ x: x + at.x, y: y + at.y });
+    }, point);
+    const takesClicks = () => app.evaluate(() => global.clicks.at(-1) ?? false);
+    const buttonShown = () => overlay.evaluate(() => getComputedStyle(document.querySelector('#skip')).visibility === 'visible');
+    const center = (selector) => overlay.evaluate((s) => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    }, selector);
+    await cursor({ x: -500, y: -500 });
+    discord.post({ attachments: [file('tall.mp4', 'video/mp4'), file('large.mp4', 'video/mp4')] });
+    await until('vidéo lancée, sans bouton', async () => (await video())?.time > 0.1 && !(await buttonShown()));
+    await cursor(await center('#media'));
+    await until('bouton visible au survol', buttonShown);
+    assert.equal(await takesClicks(), false, 'hors du bouton, les clics traversent');
+    await shot(overlay, '11-survol');
+    await cursor(await center('#skip'));
+    await until('clics pris sur le bouton', takesClicks);
+    await overlay.click('#skip');
+    await until('média suivant', async () => (await video())?.src.endsWith('large.mp4'));
+    await cursor({ x: -500, y: -500 });
+    await until('souris partie : bouton caché, clics traversants', async () => !(await buttonShown()) && !(await takesClicks()));
+    await until('fini', async () => !(await visible()));
+
     console.log('Messages sans média');
     await update({ showText: true, imageSeconds: 1 });
     discord.post({ content: 'juste du texte' });

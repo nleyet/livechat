@@ -15,6 +15,7 @@ const ASSETS = path.join(__dirname, '..', 'assets');
 const SKIP_SHORTCUT = 'Control+Alt+F10';
 const DEVELOPER_PORTAL = 'https://discord.com/developers/applications';
 const PREVIEW_MS = 1500;
+const CURSOR_MS = 80;
 // Le temps que Discord ajoute l'aperçu d'un lien à un message.
 const EMBED_WAIT_MS = 3000;
 // Voir le salon + lire l'historique : le bot n'a besoin de rien d'autre.
@@ -34,6 +35,7 @@ let overlay = null;
 let overlayReady = false;
 let settings = null;
 let previewTimer = null;
+let cursorTimer = null;
 let quitting = false;
 
 const queue = new PlayQueue({ play: showItem, idle: hideOverlay, waiting: sendWaiting });
@@ -81,6 +83,7 @@ function createOverlay() {
     }
   });
   overlay.webContents.on('render-process-gone', () => {
+    stopWatchingCursor();
     overlay.destroy();
     if (quitting) return;
     createOverlay();
@@ -104,8 +107,34 @@ function showItem(item) {
   if (!overlayReady) return; // rejoué par did-finish-load
   endPreview();
   raiseOverlay();
+  watchCursor();
   overlay.webContents.send('play', item);
   publishState();
+}
+
+/**
+ * Signale la position de la souris à la fenêtre, qui laisse passer les clics et
+ * ne la voit donc pas elle-même. Electron sait la transmettre, mais en écoutant
+ * toute la souris, ce qui peut ralentir un jeu : on la relève seulement ici,
+ * pendant la lecture.
+ */
+function watchCursor() {
+  if (cursorTimer) return;
+  let wasInside = false;
+  cursorTimer = setInterval(() => {
+    const cursor = screen.getCursorScreenPoint();
+    const { x, y, width, height } = overlay.getBounds();
+    const point = { x: cursor.x - x, y: cursor.y - y };
+    const inside = point.x >= 0 && point.y >= 0 && point.x < width && point.y < height;
+    if (inside || wasInside) overlay.webContents.send('cursor', inside ? point : null);
+    wasInside = inside;
+  }, CURSOR_MS);
+}
+
+function stopWatchingCursor() {
+  clearInterval(cursorTimer);
+  cursorTimer = null;
+  overlay?.setIgnoreMouseEvents(true);
 }
 
 function sendWaiting() {
@@ -113,6 +142,7 @@ function sendWaiting() {
 }
 
 function hideOverlay() {
+  stopWatchingCursor();
   if (overlayReady) {
     overlay.webContents.send('stop');
     overlay.hide();
@@ -377,6 +407,7 @@ function start() {
     ipcMain.handle(name, (_event, argument) => action(argument));
   }
   ipcMain.handle('embed-volume', setEmbedVolume);
+  ipcMain.on('clickable', (_event, clickable) => overlay.setIgnoreMouseEvents(!(clickable && cursorTimer)));
   ipcMain.on('done', (_event, id) => queue.done(id));
 
   createOverlay();

@@ -31,6 +31,7 @@ function stop() {
   }
   holder.replaceChildren();
   card.hidden = true;
+  hover(null);
 }
 
 /* ---------- Mise en page ---------- */
@@ -120,6 +121,28 @@ function countdown(seconds) {
   const start = performance.now();
   return () => (performance.now() - start) / (seconds * 1000);
 }
+
+/* ---------- Survol ---------- */
+
+let clickable = false;
+
+/** Montre le bouton sous la souris ; la fenêtre ne prend les clics que sur lui. */
+function hover(point) {
+  const over = (element) => {
+    if (!point || !playback) return false;
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return point.x >= left && point.x < right && point.y >= top && point.y < bottom;
+  };
+  const visible = over(card) && !card.classList.contains('loading');
+  const onButton = visible && over($('skip'));
+  card.classList.toggle('hover', visible);
+  $('skip').classList.toggle('hover', onButton);
+  if (onButton === clickable) return;
+  clickable = onButton;
+  livechat.setClickable(clickable);
+}
+
+$('skip').addEventListener('click', () => playback && livechat.done(playback.item.id));
 
 /* ---------- Lecture ---------- */
 
@@ -275,4 +298,5 @@ livechat.on('preview', (visible) => {
 livechat.on('waiting', (count) => {
   $('waiting').textContent = count ? `${count} en attente` : '';
 });
+livechat.on('cursor', hover);
 addEventListener('resize', layout);

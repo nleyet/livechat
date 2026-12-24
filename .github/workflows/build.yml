@@ -31,10 +31,12 @@ jobs:
           Write-Host "Installé dans $($exe.FullName)"
           node test/e2e/packaged.js $exe.FullName
           exit $LASTEXITCODE
+      - name: Construire une version plus récente, pour tester la mise à jour
+        shell: bash
+        run: npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
       - name: Vérifier une vraie mise à jour automatique
         shell: pwsh
         run: |
-          npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
           $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter LiveChat.exe | Select-Object -First 1
           node test/e2e/update.js $exe.FullName dist-next
           exit $LASTEXITCODE

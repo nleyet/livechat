@@ -13,7 +13,7 @@ body[data-corner^="bottom"] { align-items: flex-end; }
 body[data-corner$="left"] { justify-content: flex-start; }
 body[data-corner$="right"] { justify-content: flex-end; }
 
-#card { display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; background: #12141d; }
+#card { position: relative; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; background: #12141d; }
 #card.loading { visibility: hidden; }
 
 #header { flex: none; display: grid; gap: 0.5em; padding: 0.7em 0.8em; overflow: hidden; }
@@ -34,6 +34,25 @@ body[data-corner$="right"] { justify-content: flex-end; }
 #track { flex: 1; height: 4px; border-radius: 2px; background: #3b4159; overflow: hidden; }
 #progress { height: 100%; background: #ffb84d; transform: scaleX(0); transform-origin: left; }
 #waiting { font-size: 12px; line-height: 1; color: #a9b0c7; white-space: nowrap; }
+
+#skip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: #ffb84d;
+  color: #241a08;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  visibility: hidden;
+}
+#card.hover #skip { visibility: visible; }
+#card.loading #skip { visibility: hidden; }
+#skip.hover { background: #ffd08a; }
 
 #preview {
   width: 100%;
