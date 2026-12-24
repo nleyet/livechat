@@ -4,6 +4,7 @@
   "version": "1.2.0",
   "description": "Affiche sur l'écran les vidéos, gifs et photos postés dans un salon Discord",
   "author": "lenyet",
+  "license": "AGPL-3.0-only",
   "private": true,
   "main": "src/main/main.js",
   "scripts": {

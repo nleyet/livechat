@@ -92,4 +92,8 @@ npm run dist            # installeur dans dist/ (sous Windows)
 
 **Publier une version** : changez `version` dans `package.json` et poussez sur `main`. GitHub Actions teste, construit et publie l'installeur, puis les applis installées se mettent à jour. Dans un fork, changez aussi `build.publish` dans `package.json`.
 
+## Licence
+
+[AGPL-3.0](LICENSE). Vous pouvez réutiliser et modifier le code, à condition de publier vos modifications sous la même licence.
+
 LiveChat n'est affilié ni à Discord, ni à X, YouTube ou TikTok, ni à la Cacabox.
