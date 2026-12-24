@@ -16,7 +16,7 @@ Ce projet est ENTIÈREMENT vibecodé, je l'ai rendu open-source dans le cas où 
 
 ![Une vidéo partagée depuis Twitter s'affiche dans un coin de l'écran](docs/ecran.png)
 
-Quelqu'un poste une vidéo dans le salon : elle se joue dans un coin de l'écran de tous ceux qui ont LiveChat ouvert, par-dessus le bureau ou un jeu. Chacun choisit chez lui le coin, la taille et le volume. L'idée vient du [LiveChat de la Cacabox](https://github.com/qlaffont/livechatcacabox), mais sans OBS.
+Quelqu'un poste une vidéo dans le salon : elle se joue dans un coin de l'écran de tous ceux qui ont LiveChat ouvert, par-dessus le bureau ou un jeu. Chacun choisit chez lui le coin, la taille et le volume. L'idée vient du LiveChat de la Cacabox, mais sans OBS.
 
 ## Ce qui s'affiche
 
