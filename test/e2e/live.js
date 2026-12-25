@@ -17,6 +17,7 @@ const LINKS = {
   YouTube: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
   'YouTube, autre vidéo': 'https://youtu.be/aqz-KE-bpKQ?t=30',
   TikTok: 'https://www.tiktok.com/@scout2015/video/6718335390845095173',
+  'TikTok, autre vidéo': 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
   'Instagram, Reel': 'https://www.instagram.com/reel/Chunk8-jurw/',
   'Instagram, vidéo': 'https://www.instagram.com/p/fA9uwTtkSN/',
   'Instagram, photo': 'https://www.instagram.com/p/tsxp1hhQTG/',
@@ -38,7 +39,7 @@ setTimeout(() => {
   app.process().stderr.on('data', (d) => /Tweet|Lien/.test(d) && console.log(`      ${d}`.trimEnd()));
   await sleep(3000);
   const settings = app.windows().find((w) => w.url().includes('settings'));
-  const overlay = app.windows().find((w) => w.url().includes('overlay'));
+  const overlay = app.windows().find((w) => w.url().includes('overlay.html'));
   await overlay.evaluate(() => {
     window.log = [];
     addEventListener('message', (e) => window.log.push(JSON.stringify(e.data).slice(0, 160)));
@@ -56,7 +57,7 @@ setTimeout(() => {
     for (let i = 0; i < 60 && !result; i++) {
       await sleep(250);
       result = await app.evaluate(async ({ BrowserWindow }) => {
-        const { mainFrame } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).webContents;
+        const { mainFrame } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay.html')).webContents;
         const script = `(() => {
           const v = document.querySelector('video'); const i = document.querySelector('#media img');
           if (v && v.currentTime > 0.5) return { video: v.videoWidth + 'x' + v.videoHeight, volume: v.volume, muted: v.muted };
@@ -73,7 +74,7 @@ setTimeout(() => {
         return null;
       });
       const seen = await app.evaluate(({ BrowserWindow }) => {
-        const frame = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).webContents.mainFrame.frames[0];
+        const frame = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay.html')).webContents.mainFrame.frames[0];
         if (!frame) return '';
         // Sans limite, la réponse d'un lecteur fermé entre-temps n'arrive jamais.
         const text = frame.executeJavaScript('document.body.innerText.slice(0, 300)').catch(() => '');

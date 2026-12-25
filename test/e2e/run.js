@@ -38,8 +38,9 @@ async function main() {
           setTimeout(() => say(JSON.stringify({ event: 'infoDelivery', info: { playerState: 0 } })), 1500); } });`),
     '/links/tiktok/player/v1/6718335390845095173': embed(`
       addEventListener('message', (e) => { calls.push(e.data.type);
-        if (e.data.type === 'play') { calls.push('volume:' + v.volume); v.play(); say({ type: 'onStateChange', value: 1, 'x-tiktok-player': true }); } });
-      onload = () => say({ type: 'onPlayerReady', 'x-tiktok-player': true });`),
+        if (e.data.type === 'unMute') calls.push('volume:' + v.volume); });
+      onload = () => { say({ type: 'onPlayerReady', 'x-tiktok-player': true });
+        setTimeout(() => { v.play(); say({ type: 'onStateChange', value: 1, 'x-tiktok-player': true }); }, 300); };`),
   };
   const discord = await startFakeDiscord(Object.assign(files, {
     '/large.mp4': { type: 'video/mp4', body: fixture('large.mp4') },
@@ -58,6 +59,7 @@ async function main() {
     <meta property="og:title" content="Carole (@carole)"><meta property="og:description" content="❤️ 12  💬 3\n\nUn Reel drôle">
     <meta property="og:video" content="${discord.origin}/links/instagram/offload.mp4">`) };
   files['/links/instagram/offload.mp4'] = { type: 'video/mp4', body: fixture('tall.mp4') };
+  files['/links/tiktokFile/generate/video/7106594312292453675'] = { type: 'video/mp4', body: fixture('tall.mp4') };
   const file = (name, type) => ({ filename: name, content_type: type, url: `${discord.origin}/${name}` });
 
   const launch = async (...extra) => {
@@ -81,7 +83,7 @@ async function main() {
     const shot = async (target, name) => shots && target.screenshot({ path: path.join(shots, `${name}.png`) });
     const update = (patch) => settings.evaluate((p) => window.livechat.update(p), patch);
     const visible = () => app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).isVisible());
+      BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay.html')).isVisible());
     const video = () => overlay.evaluate(() => {
       const v = document.querySelector('#media video');
       return v && { src: v.src, volume: v.volume, time: v.currentTime, muted: v.muted };
@@ -159,7 +161,7 @@ async function main() {
 
     console.log('Liens');
     const calls = () => app.evaluate(({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay'));
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html'));
       const frame = w.webContents.mainFrame.frames[0];
       // Le lecteur peut être encore vide, ou se fermer avant d'avoir répondu.
       return frame ? Promise.race([
@@ -188,11 +190,14 @@ async function main() {
     });
     await until('YouTube : fini tout seul', async () => !(await visible()));
     discord.post({ content: 'https://www.tiktok.com/@bob/video/6718335390845095173' });
-    await until('TikTok : volume réglé avant la lecture', async () => (await calls()).includes('volume:0.35'));
+    await until('TikTok, lecteur de secours : volume réglé avant le son', async () => (await calls()).includes('volume:0.35'));
     await shot(overlay, '8-tiktok');
     await settings.click('#skip');
 
     await until('TikTok passé', async () => !(await visible()));
+    discord.post({ content: 'https://www.tiktok.com/@bob/video/7106594312292453675' });
+    await until('TikTok : vidéo lue', async () => (await video())?.time > 0.1);
+    await settings.click('#skip');
     discord.post({ content: 'https://www.instagram.com/reel/Chunk8-jurw/' });
     await until('Instagram : vidéo et légende', async () =>
       (await video())?.time > 0.1 && (await overlay.textContent('#tweet-handle')) === '@carole' && (await overlay.textContent('#tweet-text')) === 'Un Reel drôle');
@@ -208,36 +213,37 @@ async function main() {
     await until('MP3 fini tout seul', async () => !(await visible()));
 
     console.log('Bouton au survol');
+    const button = await page('skip.html');
     // Remplace la souris par une position choisie, relative à la fenêtre.
     const cursor = (point) => app.evaluate(({ BrowserWindow, screen }, at) => {
-      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay'));
-      if (!global.clicks) {
-        global.clicks = [];
-        const original = w.setIgnoreMouseEvents.bind(w);
-        w.setIgnoreMouseEvents = (ignore) => { global.clicks.push(!ignore); original(ignore); };
-      }
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html'));
       const { x, y } = w.getBounds();
       screen.getCursorScreenPoint = () => ({ x: x + at.x, y: y + at.y });
     }, point);
-    const takesClicks = () => app.evaluate(() => global.clicks.at(-1) ?? false);
-    const buttonShown = () => overlay.evaluate(() => getComputedStyle(document.querySelector('#skip')).visibility === 'visible');
-    const center = (selector) => overlay.evaluate((s) => {
-      const r = document.querySelector(s).getBoundingClientRect();
-      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    const skipBounds = () => app.evaluate(({ BrowserWindow }) => {
+      const find = (name) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes(name));
+      const [skip, area] = [find('skip.html'), find('overlay.html').getBounds()];
+      const { x, y, width, height } = skip.getBounds();
+      return skip.isVisible() ? { left: x - area.x, top: y - area.y, right: x - area.x + width, bottom: y - area.y + height } : null;
+    });
+    const rect = (selector) => overlay.evaluate((s) => {
+      const { left, top, right, bottom } = document.querySelector(s).getBoundingClientRect();
+      return { left, top, right, bottom };
     }, selector);
-    await cursor({ x: -500, y: -500 });
+    const away = { x: -500, y: -500 };
+    await cursor(away);
     discord.post({ attachments: [file('tall.mp4', 'video/mp4'), file('large.mp4', 'video/mp4')] });
-    await until('vidéo lancée, sans bouton', async () => (await video())?.time > 0.1 && !(await buttonShown()));
-    await cursor(await center('#media'));
-    await until('bouton visible au survol', buttonShown);
-    assert.equal(await takesClicks(), false, 'hors du bouton, les clics traversent');
-    await shot(overlay, '11-survol');
-    await cursor(await center('#skip'));
-    await until('clics pris sur le bouton', takesClicks);
-    await overlay.click('#skip');
+    await until('vidéo lancée, sans bouton', async () => (await video())?.time > 0.1 && !(await skipBounds()));
+    const media = await rect('#media');
+    await cursor({ x: Math.round((media.left + media.right) / 2), y: Math.round((media.top + media.bottom) / 2) });
+    await until('bouton visible au survol', skipBounds);
+    const [inner, outer] = [await skipBounds(), await rect('#card')];
+    assert.ok(inner.left > outer.left && inner.right < outer.right && inner.top > outer.top && inner.bottom < outer.bottom, `bouton hors de la carte : ${JSON.stringify([inner, outer])}`);
+    await shot(button, '11-bouton');
+    await button.click('#skip');
     await until('média suivant', async () => (await video())?.src.endsWith('large.mp4'));
-    await cursor({ x: -500, y: -500 });
-    await until('souris partie : bouton caché, clics traversants', async () => !(await buttonShown()) && !(await takesClicks()));
+    await cursor(away);
+    await until('souris partie : bouton caché', async () => !(await skipBounds()));
     await until('fini', async () => !(await visible()));
 
     console.log('Messages sans média');
@@ -271,7 +277,7 @@ async function main() {
     console.log('Réglages');
     await settings.check('[name="corner"][value="top-left"]', { force: true });
     await until('aperçu dans le coin choisi', () => app.evaluate(({ BrowserWindow, screen }) => {
-      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay'));
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html'));
       const { workArea } = screen.getPrimaryDisplay();
       return w.isVisible() && w.getBounds().x === workArea.x + 24 && w.getBounds().y === workArea.y + 24;
     }));
@@ -324,7 +330,7 @@ async function main() {
     ({ app, page } = await launch('--hidden'));
     await page('overlay.html');
     await sleep(2500);
-    assert.equal(app.windows().length, 1, 'aucune fenêtre de réglages au démarrage caché');
+    assert.equal(app.windows().length, 2, 'aucune fenêtre de réglages au démarrage caché');
     discord.post({ attachments: [file('large.mp4', 'video/mp4')] });
     const again = await page('overlay.html');
     await until('réglages et connexion conservés', () => again.evaluate(() => document.querySelector('#media video')?.currentTime > 0.1));

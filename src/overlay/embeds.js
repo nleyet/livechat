@@ -47,6 +47,7 @@ function youTubeProtocol(send, on) {
 
 function tikTokProtocol(send, on) {
   const command = (type, value) => send({ type, value, 'x-tiktok-player': true });
+  let unmuted = false;
   return {
     loaded: () => {},
     receive: async (data) => {
@@ -55,12 +56,14 @@ function tikTokProtocol(send, on) {
       if (type === 'onPlayerReady') {
         await livechat.setEmbedVolume();
         on.ready();
-        command('unMute');
-        command('play');
       } else if (type === 'onStateChange') {
         if (value === 0) on.ended();
-        else if (value === 1) on.playing();
-        else if (value === 3) on.buffering();
+        else if (value === 1) {
+          // Rétablir le son pendant le chargement peut faire échouer la lecture.
+          if (!unmuted) command('unMute');
+          unmuted = true;
+          on.playing();
+        } else if (value === 3) on.buffering();
       } else if (type === 'onCurrentTime') {
         on.time(value.currentTime, value.duration);
       } else if (type === 'onPlayerError') {

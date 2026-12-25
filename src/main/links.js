@@ -14,6 +14,7 @@ const HOSTS = {
   youtube: 'https://www.youtube-nocookie.com',
   tiktok: 'https://www.tiktok.com',
   tiktokShort: 'https://vm.tiktok.com',
+  tiktokFile: 'https://offload.tnktok.com',
   instagram: 'https://www.oginstagram.com',
 };
 
@@ -227,9 +228,12 @@ async function resolveLink(link, { fetch = globalThis.fetch, getPage = fetch, ho
     if (!post) return [];
     // Sans `autoplay`, le lecteur attend un vrai clic. Il démarre muet.
     const query = new URLSearchParams({ controls: 0, rel: 0, autoplay: 1 });
-    return [{
+    const player = {
       kind: 'embed', site: 'tiktok', vertical: true, photo: post.photo, sources: [`${hosts.tiktok}/player/v1/${post.id}?${query}`],
-    }];
+    };
+    if (post.photo) return [player];
+    // Le lecteur officiel échoue souvent : on prend d'abord le fichier chez fxTikTok.
+    return [{ kind: 'video', sources: [`${hosts.tiktokFile}/generate/video/${post.id}`], backup: player }];
   } catch (error) {
     console.error(`Lien ${link.site} ${link.id} :`, error.message);
     return [];

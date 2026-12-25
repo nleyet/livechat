@@ -21,7 +21,8 @@ Quelqu'un poste une vidéo dans le salon : elle se joue dans un coin de l'écran
 ## Ce qui s'affiche
 
 - Les vidéos, gifs et photos envoyés dans le salon, et les liens directs vers un média.
-- Les liens Twitter / X, avec le texte du tweet, et les liens YouTube et TikTok.
+- Les liens Twitter / X, avec le texte du tweet, et les liens YouTube, TikTok et Instagram.
+- Les MP3 et autres sons, avec le nom du fichier à la place de l'image.
 - Les messages sans média, si on coche l'option.
 
 Les médias passent un par un, avec une barre de progression et le nombre de médias en attente. Les messages de bots sont toujours ignorés.
@@ -58,13 +59,13 @@ Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autr
 - En pause, les médias reçus sont ignorés, pas gardés pour plus tard.
 - Un jeu en plein écran exclusif cache la vidéo. Mettez-le en « fenêtré sans bordure ».
 - Les vidéos YouTube et TikTok s'arrêtent au bout de 10 minutes. Celles dont l'auteur interdit la lecture hors du site sont passées.
-- Instagram et Twitch ne sont pas pris en charge.
+- Les stories Instagram et Twitch ne sont pas pris en charge. Un post Instagram à plusieurs images n'affiche que la première.
 
 ## Vie privée
 
 - LiveChat n'a pas de serveur : chaque appli parle directement à Discord. La clé du bot est chiffrée sur votre PC.
 - Un lien vers un site inconnu n'est jamais ouvert directement : l'appli passe par la copie que Discord en garde.
-- Les liens Twitter, YouTube et TikTok sont chargés depuis ces sites. Quand Twitter refuse de donner un tweet, l'appli le demande à [FxTwitter](https://github.com/FxEmbed/FxEmbed), un service tiers.
+- Les liens Twitter, YouTube et TikTok sont chargés depuis ces sites. Quand Twitter refuse de donner un tweet, l'appli le demande à [FxTwitter](https://github.com/FxEmbed/FxEmbed), un service tiers. Les vidéos TikTok viennent de [fxTikTok](https://github.com/okdargy/fxTikTok) et, s'il ne répond pas, du lecteur officiel. Les liens Instagram passent par OGInstagram : si ce service s'arrête, ils ne marcheront plus.
 
 ## Développer
 
@@ -86,7 +87,7 @@ npm run dist            # installeur dans dist/ (sous Windows)
 | `src/main/main.js` | Fenêtres, icône, actions |
 | `src/main/bot.js` | Connexion à Discord |
 | `src/main/media.js` | Trouve les médias dans un message |
-| `src/main/links.js` | Liens Twitter, YouTube et TikTok |
+| `src/main/links.js` | Liens Twitter, YouTube, TikTok et Instagram |
 | `src/main/queue.js` | File de lecture |
 | `src/main/updater.js` | Mises à jour |
 | `src/overlay/` | Ce qui s'affiche par-dessus l'écran |
@@ -98,4 +99,4 @@ npm run dist            # installeur dans dist/ (sous Windows)
 
 [AGPL-3.0](LICENSE). Vous pouvez réutiliser et modifier le code, à condition de publier vos modifications sous la même licence.
 
-LiveChat n'est affilié ni à Discord, ni à X, YouTube ou TikTok, ni à la Cacabox.
+LiveChat n'est affilié ni à Discord, ni à X, YouTube, TikTok ou Instagram, ni à la Cacabox.
