@@ -1,0 +1,39 @@
+'use strict';
+// Vraie souris Windows (SetCursorPos + mouse_event) sur la vraie appli.
+const { _electron: electron } = require('playwright-core');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ps = spawn('powershell', ['-NoProfile', '-Command', '-'], { stdio: ['pipe', 'pipe', 'inherit'] });
+let buf = ''; ps.stdout.on('data', (d) => (buf += d));
+let n = 0;
+async function run(cmd) { const k = `#${++n}#`; ps.stdin.write(`${cmd}\nWrite-Output '${k}'\n`); const end = Date.now() + 20000; while (!buf.includes(k)) { if (Date.now() > end) throw Error('ps ' + buf); await sleep(20); } const out = buf.slice(0, buf.indexOf(k)).trim(); buf = buf.slice(buf.indexOf(k) + k.length); return out; }
+const CS = `using System;using System.Text;using System.Runtime.InteropServices;public class M{[StructLayout(LayoutKind.Sequential)]public struct P{public int X,Y;}
+[DllImport("user32.dll")]public static extern bool SetProcessDPIAware();[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern bool GetCursorPos(out P p);
+[DllImport("user32.dll")]public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);[DllImport("user32.dll")]public static extern IntPtr WindowFromPoint(P p);
+[DllImport("user32.dll")]public static extern int GetWindowLong(IntPtr h,int i);[DllImport("user32.dll")]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]public static extern int GetClassName(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]public static extern IntPtr GetAncestor(IntPtr h,uint f);
+public static string At(){P p;GetCursorPos(out p);var h=WindowFromPoint(p);var r=GetAncestor(h,2);var a=new StringBuilder(99);var b=new StringBuilder(99);GetWindowText(r,a,99);GetClassName(h,b,99);return p.X+","+p.Y+" sous="+a+"/"+b+" ex="+GetWindowLong(r,-20).ToString("X");}
+public static void Click(){mouse_event(2,0,0,0,IntPtr.Zero);System.Threading.Thread.Sleep(60);mouse_event(4,0,0,0,IntPtr.Zero);}}`.replace(/\n/g, '');
+async function scenario(name, args) {
+  console.log(`\n=== ${name}`);
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), ...args], env: { ...process.env, LIVECHAT_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'souris-')) } });
+  const page = async (t) => { for (;;) { const w = app.windows().find((x) => x.url().includes(t)); if (w) return w; await sleep(50); } };
+  const overlay = await page('overlay.html'), settings = await page('settings.html');
+  await sleep(1500);
+  await overlay.evaluate(() => { window.ev = []; for (const t of ['pointermove', 'pointerdown', 'pointerup', 'click']) addEventListener(t, (e) => ev.at(-1) !== `${t} ${e.target.id}` && ev.push(`${t} ${e.target.id}`), true); });
+  await app.evaluate(({ BrowserWindow, ipcMain }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay')); global.log = []; const o = w.setIgnoreMouseEvents.bind(w); w.setIgnoreMouseEvents = (...a) => { global.log.push('ignore ' + a); o(...a); }; ipcMain.on('done', () => global.log.push('done')); });
+  await settings.evaluate(() => window.livechat.test()); await sleep(1500);
+  const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor);
+  const where = async (sel) => { const r = await overlay.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel); const b = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay')).getBounds()); return [Math.round((b.x + r[0]) * scale), Math.round((b.y + r[1]) * scale)]; };
+  const state = async (label) => console.log(label, await run('[M]::At()'), '|', await overlay.evaluate(() => JSON.stringify({ btn: getComputedStyle(document.querySelector('#skip')).visibility, cls: document.querySelector('#card').className, hid: document.querySelector('#card').hidden, ev })), await app.evaluate(({ screen }) => JSON.stringify([screen.getCursorScreenPoint(), global.log])));
+  console.log('scale', scale);
+  const m = await where('#media'); await run(`[void][M]::SetCursorPos(${m})`); await sleep(400); await state('media ');
+  const s = await where('#skip'); await run(`[void][M]::SetCursorPos(${s})`); await sleep(400); await state('bouton');
+  await run(`[void][M]::SetCursorPos(${s[0] + 2},${s[1]})`); await sleep(100); await run('[M]::Click()'); await sleep(500); await state('clic  ');
+  await app.evaluate(({ app: a }) => a.exit(0)).catch(() => {});
+}
+(async () => {
+  await run(`Add-Type -TypeDefinition '${CS}'`); await run('[void][M]::SetProcessDPIAware()');
+  for (const [n, a] of [['100 %', []], ['150 %', ['--force-device-scale-factor=1.5']]]) await scenario(n, a).catch((e) => console.log('ECHEC', e.message));
+  process.exit(0);
+})();

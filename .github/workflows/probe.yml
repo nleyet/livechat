@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   probe:
+    if: contains(github.event.head_commit.message, 'liens')
     runs-on: windows-latest
     timeout-minutes: 6
     steps:
@@ -16,4 +17,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx electron probe/main.js
+        shell: bash
+  souris:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node probe/mouse.js
         shell: bash
