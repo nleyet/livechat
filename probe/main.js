@@ -52,23 +52,49 @@ async function insta(id) {
   w.destroy();
 }
 
+
+const REF = 'https://fr.lenyet.livechat/';
+async function tk(name, { query = 'controls=0&rel=0', id = T, send = true }) {
+  const ses = session.fromPartition(name); const log = [];
+  ses.webRequest.onBeforeSendHeaders((d, cb) => { if (d.url.includes('/player/v1/')) d.requestHeaders.Referer = REF; cb({ requestHeaders: d.requestHeaders }); });
+  ses.webRequest.onErrorOccurred((d) => log.push(`${d.error} ${d.resourceType} ${d.url.slice(0, 120)}`));
+  ses.webRequest.onCompleted((d) => { if (d.statusCode >= 400 || d.resourceType === 'media' || /video\/tos/.test(d.url)) log.push(`${d.statusCode} ${d.resourceType} ${d.url.slice(0, 120)}`); });
+  const t0 = Date.now();
+  const html = `<body><script>const t0=Date.now();window.m=[];addEventListener('message',e=>{if(typeof e.data==='object'&&e.data.type!=='onCurrentTime'||m.length<6)m.push((Date.now()-t0)+' '+JSON.stringify(e.data).slice(0,150));});${send ? `setInterval(()=>f.contentWindow.postMessage({type:'play','x-tiktok-player':true},'*'),1000)` : ''}</script><iframe id=f allow="autoplay" width=400 height=700 src="https://www.tiktok.com/player/v1/${id}?${query}"></iframe>`;
+  const w = new BrowserWindow({ width: 500, height: 800, x: 0, y: 0, webPreferences: { session: ses } });
+  const f = path.join(os.tmpdir(), name + '.html'); fs.writeFileSync(f, html); await w.loadFile(f).catch(() => {});
+  for (const wait of [5000, 9000]) {
+    await sleep(wait);
+    const frame = w.webContents.mainFrame.frames[0];
+    const v = frame && await Promise.race([frame.executeJavaScript(`(()=>{const all=[];const walk=r=>{for(const e of r.querySelectorAll('*')){if(/^(VIDEO|AUDIO|CANVAS)$/.test(e.tagName))all.push([e.tagName,e.currentTime,e.videoWidth,e.paused,e.muted,e.volume,e.error&&e.error.message,(e.currentSrc||'').slice(0,80)]);if(e.shadowRoot)walk(e.shadowRoot)}};walk(document);return JSON.stringify([all,document.visibilityState,document.hasFocus(),document.body.innerText.slice(0,120)])})()`).catch(String), sleep(2000)]);
+    console.log(`TK ${name} +${Date.now() - t0} ${v}`);
+  }
+  console.log(' ' + (await w.webContents.executeJavaScript('window.m')).slice(0, 14).join('\n ') + '\n --\n ' + log.slice(0, 12).join('\n '));
+  w.destroy();
+}
+async function ig(id) {
+  const w = new BrowserWindow({ show: false, width: 500, height: 900, webPreferences: { partition: 'ig' + id } });
+  w.webContents.setAudioMuted(true);
+  w.loadURL(`https://www.instagram.com/${id}/embed/captioned/`).catch((e) => console.log(e.message));
+  let r; for (let i = 0; i < 24; i++) { await sleep(500);
+    r = await Promise.race([w.webContents.executeJavaScript(`JSON.stringify({v:[...document.querySelectorAll('video')].map(v=>v.currentSrc||v.src),i:[...document.querySelectorAll('img.EmbeddedMediaImage')].map(i=>i.naturalWidth+' '+i.src.slice(0,60)),play:!!document.querySelector('.PlayButtonSprite'),watch:!!document.querySelector('.WatchOnInstagram'),user:document.querySelector('.UsernameText')?.textContent,av:document.querySelector('.Avatar img, a.Avatar img')?.src?.slice(0,60),cap:document.querySelector('.Caption')?.innerText?.slice(0,150),title:document.title,cls:document.querySelector('.EmbedFrame,.Embed')?.className,text:document.body.innerText.slice(0,100)})`), sleep(3000).then(() => '{}')]).catch(() => '{}');
+    const o = JSON.parse(r); if (o.v?.length || o.i?.length && i > 8) break; }
+  w.destroy(); const o = JSON.parse(r);
+  console.log(`\nIG ${id} ${r.slice(0, 900)}`);
+  const h = await (await net.fetch(`https://www.oginstagram.com/${id}/`).catch(() => null))?.text() ?? '';
+  const og = (k) => new RegExp(`${k}"[^>]*content="([^"]*)`).exec(h)?.[1]?.replace(/&amp;/g, '&');
+  console.log(` OG title=${og('og:title')} desc=${og('og:description')?.slice(0, 80)} video=${og('og:video')?.slice(0, 90)} image=${og('og:image')?.slice(0, 90)}`);
+  for (const src of [o.v?.[0], og('og:video')].filter(Boolean)) {
+    const p = new BrowserWindow({ show: true, width: 300, height: 300 }); const f = path.join(os.tmpdir(), 'v' + Math.random() + '.html'); fs.writeFileSync(f, '<video id=v autoplay></video>'); await p.loadFile(f);
+    await p.webContents.executeJavaScript(`v.src=${JSON.stringify(src)};0`); await sleep(5000);
+    console.log(`  lecture ${src.slice(0, 60)} ${await p.webContents.executeJavaScript('JSON.stringify([v.currentTime,v.videoWidth,v.videoHeight,v.error&&v.error.message])')}`); p.destroy();
+  }
+}
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
-  await Promise.all([
-    tiktok('actuel', {}),
-    tiktok('referer', { referer: 'https://fr.lenyet.livechat/' }),
-    tiktok('ua', { cleanUA: true }),
-    tiktok('ua-referer', { cleanUA: true, referer: 'https://nleyet.github.io/' }),
-    tiktok('parent-https', { parent: 'https://nleyet.github.io/' }),
-    tiktok('autre-video', { id: '7106594312292453675' }),
-  ]);
-  for (const h of ['electron', 'node']) await Promise.all([
-    get(`https://www.tiktok.com/@scout2015/video/${T}`, h),
-    get(`https://d.tnktok.com/@scout2015/video/${T}`, h),
-    get(`https://offload.tnktok.com/generate/video/${T}`, h),
-    ...['www.instagram.com', 'www.vxinstagram.com', 'd.vxinstagram.com', 'kkinstagram.com', 'www.ddinstagram.com', 'www.oginstagram.com'].map((d) => get(`https://${d}/reel/Chunk8-jurw/`, h)),
-    get('https://www.instagram.com/reel/Chunk8-jurw/embed/captioned/', h),
-  ]);
-  await Promise.all(IG.map(insta));
+  await tk('play', {});
+  await tk('autoplay', { query: 'autoplay=1&controls=0&rel=0', send: false });
+  await tk('controles', { query: 'autoplay=1', send: false, id: '7106594312292453675' });
+  await Promise.all(['reel/Chunk8-jurw', 'p/aye83DjauH', 'p/BQ0eAlwhDrw', 'p/fA9uwTtkSN', 'p/tsxp1hhQTG', 'reel/CDUMkliABpa'].map((x) => ig(x).catch((e) => console.log(x, e.message))));
   app.exit(0);
 });
