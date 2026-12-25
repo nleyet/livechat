@@ -20,21 +20,23 @@ async function scenario(name, args) {
   console.log(`\n=== ${name}`);
   const file = (n, type) => ({ type, body: fs.readFileSync(path.join(__dirname, '../test/e2e/fixtures', n)) });
   const discord = await startFakeDiscord({ '/tall.mp4': file('tall.mp4', 'video/mp4'), '/large.mp4': file('large.mp4', 'video/mp4'), '/chanson.mp3': file('chanson.mp3', 'audio/mpeg') });
-  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), ...args], env: { ...process.env, LIVECHAT_TEST_API: discord.api, LIVECHAT_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'souris-')) } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [process.env.APP || path.join(__dirname, '..'), ...args], env: { ...process.env, LIVECHAT_TEST_API: discord.api, LIVECHAT_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'souris-')) } });
   const page = async (t) => { for (;;) { const w = app.windows().find((x) => x.url().includes(t)); if (w) return w; await sleep(50); } };
   const overlay = await page('overlay.html'), settings = await page('settings.html');
   await sleep(1500);
   await overlay.evaluate(() => { window.ev = []; for (const t of ['pointermove', 'pointerdown', 'pointerup', 'click']) addEventListener(t, (e) => ev.at(-1) !== `${t} ${e.target.id}` && ev.push(`${t} ${e.target.id}`), true); });
-  await app.evaluate(({ BrowserWindow, ipcMain }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay')); global.log = []; const o = w.setIgnoreMouseEvents.bind(w); w.setIgnoreMouseEvents = (...a) => { global.log.push('ignore ' + a); o(...a); }; ipcMain.on('done', () => global.log.push('done')); });
+  await app.evaluate(({ BrowserWindow, ipcMain }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html')); global.log = []; const o = w.setIgnoreMouseEvents.bind(w); w.setIgnoreMouseEvents = (...a) => { global.log.push('ignore ' + a); o(...a); }; ipcMain.on('done', () => global.log.push('done')); });
   const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor);
-  const where = async (sel) => { const r = await overlay.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel); const b = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay')).getBounds()); return [Math.round((b.x + r[0]) * scale), Math.round((b.y + r[1]) * scale)]; };
-  const state = async (label) => console.log(label, await run('[M]::At()'), '|', await overlay.evaluate(() => JSON.stringify({ btn: getComputedStyle(document.querySelector('#skip')).visibility, cls: document.querySelector('#card').className, hid: document.querySelector('#card').hidden, ev })), await app.evaluate(({ screen }) => JSON.stringify([screen.getCursorScreenPoint(), global.log])));
+  const where = async (sel) => { const r = await overlay.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel); const b = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html')).getBounds()); return [Math.round((b.x + r[0]) * scale), Math.round((b.y + r[1]) * scale)]; };
+  const whereSkip = async () => { const r = await overlay.evaluate(() => { const r = document.querySelector('#card').getBoundingClientRect(); return [r.right - 40, r.y + 24]; }); const b = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html')).getBounds()); return [Math.round((b.x + r[0]) * scale), Math.round((b.y + r[1]) * scale)]; };
+  console.log(await app.evaluate(({ app: a }) => JSON.stringify(a.getGPUFeatureStatus())));
+  const state = async (label) => console.log(label, await run('[M]::At()'), '|', await overlay.evaluate(() => JSON.stringify({ cls: document.querySelector('#card').className, hid: document.querySelector('#card').hidden, ev })), await app.evaluate(({ screen }) => JSON.stringify([screen.getCursorScreenPoint(), global.log])));
   console.log('scale', scale);
   await settings.evaluate((c) => window.livechat.connect(c), encodeInvite({ token: 'a.b.c', guildId: discord.GUILD, channelId: discord.CHANNEL }));
   await sleep(1500); await settings.close();
   const att = (n, content_type) => ({ filename: n, content_type, url: `${discord.origin}/${n}` });
   const tall = { attachments: [att('tall.mp4', 'video/mp4'), att('tall.mp4', 'video/mp4')] };
-  const tests = { fichier: tall, 'fichier, 2e fois': tall, tiktok: { content: 'https://www.tiktok.com/@scout2015/video/6718335390845095173' }, instagram: { content: 'https://www.instagram.com/reel/Chunk8-jurw/' }, youtube: { content: 'https://youtu.be/jNQXAC9IVRw' }, 'fichier après': tall };
+  const tests = { fichier: tall, 'fichier, 2e fois': tall };
   for (const [label, msg] of Object.entries(tests)) {
     await run('[void][M]::SetCursorPos(5,5)');
     await overlay.evaluate(() => { ev.length = 0; }); await app.evaluate(() => { global.log.length = 0; });
@@ -42,7 +44,7 @@ async function scenario(name, args) {
     let up = false; for (let i = 0; i < 60 && !up; i++) { await sleep(100); up = await overlay.evaluate(() => !document.querySelector('#card').hidden && !document.querySelector('#card').className.includes('loading')); }
     console.log(`--- ${label} affiché=${up}`); if (!up) continue; await sleep(600);
     const m = await where('#media'); await run(`[void][M]::SetCursorPos(${m})`); await sleep(300); await state('media ');
-    const s = await where('#skip'); await run(`[void][M]::SetCursorPos(${s})`); await sleep(250); await run(`[void][M]::SetCursorPos(${s[0] + 2},${s[1]})`); await sleep(60); await state('bouton');
+    const s = await whereSkip(); await run(`[void][M]::SetCursorPos(${s})`); await sleep(250); await run(`[void][M]::SetCursorPos(${s[0] + 2},${s[1]})`); await sleep(60); await state('bouton');
     await run('[M]::Click()'); await sleep(300); await state('clic  ');
     for (let i = 0; i < 40 && await overlay.evaluate(() => !document.querySelector('#card').hidden); i++) { await run('[M]::Click()'); await sleep(200); }
   }
@@ -50,6 +52,6 @@ async function scenario(name, args) {
 }
 (async () => {
   await run(`Add-Type -TypeDefinition '${CS}'`); await run('[void][M]::SetProcessDPIAware()');
-  for (const [n, a] of [['100 %', []], ['150 %', ['--force-device-scale-factor=1.5']]]) await scenario(n, a).catch((e) => console.log('ECHEC', e.message));
+  for (const [n, a] of [['CPU', []], ['GPU', ['--ignore-gpu-blocklist', '--use-angle=d3d11-warp', '--enable-gpu-rasterization']]]) await scenario(n, a).catch((e) => console.log('ECHEC', e.message));
   process.exit(0);
 })();

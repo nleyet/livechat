@@ -27,5 +27,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node probe/mouse.js
+      - uses: actions/checkout@v5
+        with:
+          ref: v1.4.0
+          path: ancienne
+      - run: |
+          echo ANCIENNE; APP="$PWD/ancienne" node probe/mouse.js
+          echo NOUVELLE; node probe/mouse.js
+        shell: bash
+  embed:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sed -i "s#https://offload.tnktok.com#https://offload.invalid#" src/main/links.js && sed -i "/tweet\|YouTube\|Instagram/d" test/e2e/live.js && VERBOSE=1 node test/e2e/live.js
         shell: bash
