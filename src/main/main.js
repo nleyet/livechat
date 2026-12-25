@@ -72,7 +72,7 @@ function createOverlay() {
   // Les clics traversent la fenêtre : elle ne gêne ni un jeu ni le bureau.
   overlay.setIgnoreMouseEvents(true);
   lockNavigation(overlay);
-  identifyToYouTube(overlay.webContents.session);
+  identifyToPlayers(overlay.webContents.session);
   overlay.loadFile(path.join(__dirname, '..', 'overlay', 'overlay.html'));
   overlay.webContents.on('did-finish-load', () => {
     overlayReady = true;
@@ -170,11 +170,13 @@ function endPreview() {
 }
 
 /**
- * YouTube refuse les lecteurs intégrés qui ne s'identifient pas (erreur 153).
+ * YouTube (erreur 153) et TikTok (erreur 2005) refusent les lecteurs intégrés
+ * qui ne s'identifient pas.
  * Une appli de bureau doit envoyer son identifiant dans l'en-tête Referer.
  */
-function identifyToYouTube(session) {
-  session.webRequest.onBeforeSendHeaders({ urls: [`${HOSTS.youtube}/embed/*`] }, (details, callback) => {
+function identifyToPlayers(session) {
+  const urls = [`${HOSTS.youtube}/embed/*`, `${linkHosts.tiktok}/player/*`];
+  session.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
     callback({ requestHeaders: { ...details.requestHeaders, Referer: 'https://fr.lenyet.livechat/' } });
   });
 }

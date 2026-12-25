@@ -44,6 +44,7 @@ async function main() {
   const discord = await startFakeDiscord(Object.assign(files, {
     '/large.mp4': { type: 'video/mp4', body: fixture('large.mp4') },
     '/tall.mp4': { type: 'video/mp4', body: fixture('tall.mp4') },
+    '/chanson.mp3': { type: 'audio/mpeg', body: fixture('chanson.mp3') },
     '/icon.png': { type: 'image/png', body: fs.readFileSync(path.join(ROOT, 'src/assets/icon.png')) },
     '/broken.mp4': { type: 'video/mp4', body: Buffer.from('pas une vidéo') },
   }));
@@ -53,6 +54,10 @@ async function main() {
       { type: 'video', video_info: { variants: [{ content_type: 'video/mp4', bitrate: 1, url: `${discord.origin}/tall.mp4` }] } },
     ],
   })) };
+  files['/links/instagram/p/Chunk8-jurw/'] = { type: 'text/html', body: Buffer.from(`<meta charset="utf-8">
+    <meta property="og:title" content="Carole (@carole)"><meta property="og:description" content="❤️ 12  💬 3\n\nUn Reel drôle">
+    <meta property="og:video" content="${discord.origin}/links/instagram/offload.mp4">`) };
+  files['/links/instagram/offload.mp4'] = { type: 'video/mp4', body: fixture('tall.mp4') };
   const file = (name, type) => ({ filename: name, content_type: type, url: `${discord.origin}/${name}` });
 
   const launch = async (...extra) => {
@@ -186,6 +191,21 @@ async function main() {
     await until('TikTok : volume réglé avant la lecture', async () => (await calls()).includes('volume:0.35'));
     await shot(overlay, '8-tiktok');
     await settings.click('#skip');
+
+    await until('TikTok passé', async () => !(await visible()));
+    discord.post({ content: 'https://www.instagram.com/reel/Chunk8-jurw/' });
+    await until('Instagram : vidéo et légende', async () =>
+      (await video())?.time > 0.1 && (await overlay.textContent('#tweet-handle')) === '@carole' && (await overlay.textContent('#tweet-text')) === 'Un Reel drôle');
+    await settings.click('#skip');
+
+    console.log('Sons');
+    discord.post({ content: 'écoutez', attachments: [{ ...file('chanson.mp3', 'audio/mpeg'), title: 'Ma chanson préférée' }] });
+    await until('MP3 lu au volume réglé, avec son nom', async () => {
+      const v = await video();
+      return v?.time > 0.1 && Math.abs(v.volume - 0.35) < 0.01 && !v.muted && (await overlay.textContent('.sound')) === 'Ma chanson préférée.mp3';
+    });
+    await shot(overlay, '12-son');
+    await until('MP3 fini tout seul', async () => !(await visible()));
 
     console.log('Bouton au survol');
     // Remplace la souris par une position choisie, relative à la fenêtre.

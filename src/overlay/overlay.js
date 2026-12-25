@@ -6,6 +6,7 @@ const STALL_TIMEOUT_MS = 15_000;
 const EMBED_MAX_SECONDS = 600;
 const READING_CHARS_PER_SECOND = 18;
 const READING_MAX_SECONDS = 30;
+const SOUND_SHAPE = [16, 5];
 const FONT_SIZES = [15, 14, 13, 12];
 
 const $ = (id) => document.getElementById(id);
@@ -211,6 +212,15 @@ function playEmbed(item) {
   layout();
 }
 
+/** Un son n'a pas d'image : son nom prend la place du média. */
+function showName(item, element) {
+  const name = document.createElement('p');
+  name.className = 'sound';
+  name.textContent = item.name || 'Son';
+  element.hidden = true;
+  holder.append(name);
+}
+
 function playFile(item) {
   const isVideo = item.kind !== 'image';
   const element = document.createElement(isVideo ? 'video' : 'img');
@@ -260,8 +270,11 @@ function playFile(item) {
     element.volume = settings.volume / 100;
     element.addEventListener(
       'loadeddata',
-      // Un fichier « vidéo » sans image (son seul) garde un cadre 16:9.
-      () => reveal(element.videoWidth || 16, element.videoHeight || 9),
+      () => {
+        if (element.videoWidth) return reveal(element.videoWidth, element.videoHeight);
+        showName(item, element);
+        reveal(...SOUND_SHAPE);
+      },
       { once: true },
     );
     element.addEventListener('ended', finish);

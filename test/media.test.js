@@ -81,3 +81,12 @@ test('ignore les vignettes d’articles et les lecteurs inconnus', () => {
   ];
   assert.deepEqual(extractMedia(message({ embeds })), []);
 });
+
+test('un son garde son vrai nom de fichier', () => {
+  const items = extractMedia(message({ attachments: [
+    attachment('chanson.mp3', 'audio/mpeg'),
+    { ...attachment('t_dr_le.mp3', 'audio/mpeg'), title: 'Été drôle' },
+    attachment('note.OGG', null),
+  ] }));
+  assert.deepEqual(items.map((i) => [i.kind, i.name]), [['video', 'chanson.mp3'], ['video', 'Été drôle.mp3'], ['video', 'note.OGG']]);
+});

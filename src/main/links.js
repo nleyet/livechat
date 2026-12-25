@@ -3,6 +3,7 @@
 const TWITTER = /(^|\.)(twitter|x|fxtwitter|vxtwitter|fixupx|fixvx|twittpr)\.com$/;
 const YOUTUBE = /(^|\.)(youtube|youtube-nocookie)\.com$|^youtu\.be$/;
 const TIKTOK = /(^|\.)(tiktok|vxtiktok|tnktok)\.com$/;
+const INSTAGRAM = /(^|\.)([a-z]{2})?instagram\.com$/;
 
 const TIMEOUT_MS = 8000;
 const MAX_BITRATE = 5_000_000;
@@ -13,6 +14,7 @@ const HOSTS = {
   youtube: 'https://www.youtube-nocookie.com',
   tiktok: 'https://www.tiktok.com',
   tiktokShort: 'https://vm.tiktok.com',
+  instagram: 'https://www.oginstagram.com',
 };
 
 function startSeconds(value) {
@@ -22,7 +24,7 @@ function startSeconds(value) {
   return Number(h) * 3600 + Number(m) * 60 + Number(s);
 }
 
-/** Reconnaît un lien Twitter, YouTube ou TikTok ; `null` pour tout le reste. */
+/** Reconnaît un lien Twitter, YouTube, TikTok ou Instagram ; `null` pour tout le reste. */
 function parseLink(value) {
   let url;
   try {
@@ -53,6 +55,10 @@ function parseLink(value) {
     const short = (/^(?:vm|vt)\./.test(host) ? /^\/(\w+)/ : /^\/t\/(\w+)/).exec(path)?.[1];
     return short ? { site: 'tiktok', id: short, short: true } : null;
   }
+  if (INSTAGRAM.test(host)) {
+    const id = /^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{5,40})/.exec(path)?.[1];
+    return id ? { site: 'instagram', id } : null;
+  }
   return null;
 }
 
@@ -77,10 +83,17 @@ function pickVariant(variants) {
   return best?.url ?? best?.src;
 }
 
+function decodeEntities(text) {
+  return text
+    .replace(/&#(x?)([\da-f]{1,6});/gi, (raw, hex, code) => {
+      const point = parseInt(code, hex ? 16 : 10);
+      return point <= 0x10ffff ? String.fromCodePoint(point) : raw;
+    })
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+}
+
 function cleanTweet(text) {
-  return (text ?? '')
-    .replace(/https?:\/\/\S+/g, '')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+  return decodeEntities((text ?? '').replace(/https?:\/\/\S+/g, ''))
     .replace(/[^\S\n]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -170,11 +183,31 @@ async function expandTikTok({ id }, fetch, hosts) {
   return null;
 }
 
+/* ---------- Instagram ---------- */
+
+/**
+ * Le lecteur officiel d'Instagram refuse de lire les Reels hors du site : on
+ * passe par OGInstagram, qui donne la vidéo dans les balises de sa page.
+ */
+async function resolveInstagram({ id }, fetch, hosts) {
+  const response = await fetch(`${hosts.instagram}/p/${id}/`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const page = await response.text();
+  const tag = (name) => decodeEntities(new RegExp(`"og:${name}"[^>]*content="([^"]*)`).exec(page)?.[1] ?? '');
+
+  const [kind, url] = tag('video') ? ['video', tag('video')] : ['image', tag('image')];
+  if (!url.startsWith(`${hosts.instagram}/`)) throw new Error('média introuvable');
+  const [, name, handle] = /^(.*?) ?\(@([\w.]+)\)/s.exec(tag('title')) ?? [null, tag('title'), ''];
+  // La description commence par une ligne de compteurs (j'aime, commentaires).
+  const text = tag('description').replace(/^[^\n]*(?:❤️|💬)[^\n]*(?:\n+|$)/, '').trim();
+  return [{ kind, sources: [url], tweet: { name, handle, avatar: null, text } }];
+}
+
 /* ---------- Résolution ---------- */
 
 /**
  * Transforme un lien en médias prêts à jouer. Ne lève jamais d'erreur.
- * `getPage` sert pour Twitter ; les liens courts gardent le `fetch` de Node,
+ * `getPage` sert pour Twitter et Instagram ; les liens courts gardent le `fetch` de Node,
  * car celui d'Electron ne sait pas s'arrêter sur une redirection.
  */
 async function resolveLink(link, { fetch = globalThis.fetch, getPage = fetch, hosts = HOSTS } = {}) {
@@ -189,9 +222,11 @@ async function resolveLink(link, { fetch = globalThis.fetch, getPage = fetch, ho
         kind: 'embed', site: 'youtube', vertical: link.vertical, sources: [`${hosts.youtube}/embed/${link.id}?${query}`],
       }];
     }
+    if (link.site === 'instagram') return await resolveInstagram(link, getPage, hosts);
     const post = link.short ? await expandTikTok(link, fetch, hosts) : link;
     if (!post) return [];
-    const query = new URLSearchParams({ controls: 0, rel: 0, autoplay: 0 });
+    // Sans `autoplay`, le lecteur attend un vrai clic. Il démarre muet.
+    const query = new URLSearchParams({ controls: 0, rel: 0, autoplay: 1 });
     return [{
       kind: 'embed', site: 'tiktok', vertical: true, photo: post.photo, sources: [`${hosts.tiktok}/player/v1/${post.id}?${query}`],
     }];

@@ -98,3 +98,33 @@ test('lien court TikTok : suivi, mais jamais hors de TikTok', async () => {
   assert.deepEqual(await resolveLink(link, { fetch: redirect('https://pirate.example/') }), []);
   assert.deepEqual(visited, ['https://vm.tiktok.com/ZMabc']);
 });
+
+test('Instagram : reconnaît les posts et les Reels, pas les profils', () => {
+  for (const url of [
+    'https://www.instagram.com/reel/Chunk8-jurw/?igsh=abc',
+    'https://www.instagram.com/reels/Chunk8-jurw/',
+    'https://instagram.com/bob.b/p/Chunk8-jurw/',
+    'https://www.ddinstagram.com/p/Chunk8-jurw',
+  ]) assert.deepEqual(parseLink(url), { site: 'instagram', id: 'Chunk8-jurw' }, url);
+  assert.equal(parseLink('https://www.instagram.com/bob/'), null);
+  assert.equal(parseLink('https://pasinstagram.com/p/Chunk8-jurw'), null);
+});
+
+test('Instagram : lit la vidéo, l’auteur et la légende', async () => {
+  const page = (tags) => async () => ({ ok: true, text: async () => Object.entries(tags).map(([k, v]) => `<meta property="og:${k}" content="${v}">`).join('') });
+  const tags = {
+    title: 'Bob &amp; Co (@bob.b)',
+    description: '🖼️ 1 / 3  ❤️ 1,2  💬 3\n\nC&#39;est &quot;drôle&quot;',
+    video: 'https://www.oginstagram.com/offload/x/1?v=2&amp;sig=a',
+    image: 'https://www.oginstagram.com/offload/x/1?thumbnail=1',
+  };
+  const link = { site: 'instagram', id: 'x' };
+  const tweet = { name: 'Bob & Co', handle: 'bob.b', avatar: null, text: 'C\'est "drôle"' };
+  assert.deepEqual(await resolveLink(link, { fetch: page(tags) }), [
+    { kind: 'video', sources: ['https://www.oginstagram.com/offload/x/1?v=2&sig=a'], tweet },
+  ]);
+  const { video, ...photo } = tags;
+  assert.equal((await resolveLink(link, { fetch: page(photo) }))[0].kind, 'image');
+  assert.deepEqual(await resolveLink(link, { fetch: page({ title: 'x', image: 'https://pirate.example/i.png' }) }), []);
+  assert.deepEqual(await resolveLink(link, { fetch: async () => ({ ok: false, status: 403 }) }), []);
+});
