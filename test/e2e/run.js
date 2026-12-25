@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { _electron: electron } = require('playwright-core');
 const { startFakeDiscord } = require('./fake-discord');
 
@@ -20,6 +21,21 @@ async function until(label, check, timeout = 10_000) {
     await sleep(50);
   }
   throw new Error(`Délai dépassé : ${label}`);
+}
+
+/** Clic avec la vraie souris de Windows, comme quelqu'un devant l'écran. */
+function realClick({ x, y }) {
+  const script = `Add-Type -Name Mouse -Namespace Test -MemberDefinition '
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, System.IntPtr extra);'
+    [void][Test.Mouse]::SetProcessDPIAware()
+    [void][Test.Mouse]::SetCursorPos(${x}, ${y})
+    Start-Sleep -Milliseconds 100
+    [Test.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    [Test.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)`;
+  execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'inherit' });
 }
 
 async function main() {
@@ -240,7 +256,14 @@ async function main() {
     const [inner, outer] = [await skipBounds(), await rect('#card')];
     assert.ok(inner.left > outer.left && inner.right < outer.right && inner.top > outer.top && inner.bottom < outer.bottom, `bouton hors de la carte : ${JSON.stringify([inner, outer])}`);
     await shot(button, '11-bouton');
-    await button.click('#skip');
+    await overlay.evaluate(() => { document.querySelector('#media video').loop = true; });
+    if (process.platform === 'win32') {
+      realClick(await app.evaluate(({ BrowserWindow, screen }) => {
+        const { x, y, width, height } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('skip.html')).getBounds();
+        return screen.dipToScreenPoint({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) });
+      }));
+      console.log('  ok  clic avec la vraie souris');
+    } else await button.click('#skip');
     await until('média suivant', async () => (await video())?.src.endsWith('large.mp4'));
     await cursor(away);
     await until('souris partie : bouton caché', async () => !(await skipBounds()));
