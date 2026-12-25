@@ -3,6 +3,7 @@
 const { findLinks, parseLink } = require('./links');
 
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|mkv)$/i;
+const AUDIO_EXT = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp|avif|bmp|gif)$/i;
 
 // Hôtes que l'on accepte de contacter directement. Pour tout le reste, on ne
@@ -30,14 +31,22 @@ function isDirectHost(value) {
   return DIRECT_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
 }
 
+/** Un son se lit comme une vidéo sans image : la fenêtre affiche alors son nom. */
 function kindOfAttachment({ contentType, name }) {
   const type = (contentType || '').toLowerCase();
-  if (type.startsWith('video/')) return 'video';
+  if (/^(video|audio)\//.test(type)) return 'video';
   if (type.startsWith('image/')) return type.startsWith('image/svg') ? null : 'image';
   if (type) return null;
-  if (VIDEO_EXT.test(name || '')) return 'video';
+  if (VIDEO_EXT.test(name || '') || AUDIO_EXT.test(name || '')) return 'video';
   if (IMAGE_EXT.test(name || '')) return 'image';
   return null;
+}
+
+/** Discord remplace les espaces et les accents dans `name`, mais garde le vrai titre à part. */
+function displayName({ title, name }) {
+  if (!title) return name ?? '';
+  const extension = /\.\w+$/.exec(name ?? '')?.[0] ?? '';
+  return title.toLowerCase().endsWith(extension.toLowerCase()) ? title : title + extension;
 }
 
 function embedSources(media) {
@@ -75,7 +84,7 @@ function captionOf(message) {
  * Liste les médias affichables d'un message Discord, dans l'ordre.
  * `key` est stable entre la création du message et ses mises à jour, car
  * Discord ajoute souvent les aperçus de liens après coup.
- * Un lien Twitter, YouTube ou TikTok donne `{ link }`, à passer à `resolveLink`.
+ * Un lien Twitter, YouTube, TikTok ou Instagram donne `{ link }`, à passer à `resolveLink`.
  * Un message sans média donne un seul élément `text` ; `mayEmbed` prévient que
  * Discord peut encore y ajouter l'aperçu d'un lien.
  */
@@ -90,7 +99,7 @@ function extractMedia(message) {
 
   for (const file of message.attachments?.values() ?? []) {
     const kind = kindOfAttachment(file);
-    if (kind) items.push({ ...base, key: `${message.id}:a:${file.id}`, kind, sources: [file.url] });
+    if (kind) items.push({ ...base, key: `${message.id}:a:${file.id}`, kind, sources: [file.url], name: displayName(file) });
   }
   for (const link of findLinks(message.content)) {
     items.push({ ...base, key: `${message.id}:l:${link.site}:${link.id}`, link });

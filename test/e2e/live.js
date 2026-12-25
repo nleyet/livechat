@@ -17,6 +17,9 @@ const LINKS = {
   YouTube: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
   'YouTube, autre vidéo': 'https://youtu.be/aqz-KE-bpKQ?t=30',
   TikTok: 'https://www.tiktok.com/@scout2015/video/6718335390845095173',
+  'Instagram, Reel': 'https://www.instagram.com/reel/Chunk8-jurw/',
+  'Instagram, vidéo': 'https://www.instagram.com/p/fA9uwTtkSN/',
+  'Instagram, photo': 'https://www.instagram.com/p/tsxp1hhQTG/',
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -78,7 +81,7 @@ setTimeout(() => {
       });
       if (seen) pageText = seen;
     }
-    const caption = await overlay.textContent('#caption');
+    const caption = await overlay.textContent('#header');
     console.log(`${result ? 'ok   ' : 'ÉCHEC'} ${name} ${JSON.stringify(result)} ${JSON.stringify(caption)}`);
     if (!result || process.env.VERBOSE) {
       if (!result) failures += 1;
