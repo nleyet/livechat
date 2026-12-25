@@ -93,7 +93,8 @@ test('lien court TikTok : suivi, mais jamais hors de TikTok', async () => {
   };
   const link = { site: 'tiktok', id: 'ZMabc', short: true };
   const [item] = await resolveLink(link, { fetch: redirect('https://www.tiktok.com/@bob/video/6718335390845095173?x=1') });
-  assert.match(item.sources[0], /player\/v1\/6718335390845095173/);
+  assert.deepEqual([item.kind, item.sources], ['video', ['https://offload.tnktok.com/generate/video/6718335390845095173']]);
+  assert.match(item.backup.sources[0], /player\/v1\/6718335390845095173/);
   visited.length = 0;
   assert.deepEqual(await resolveLink(link, { fetch: redirect('https://pirate.example/') }), []);
   assert.deepEqual(visited, ['https://vm.tiktok.com/ZMabc']);

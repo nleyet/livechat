@@ -16,6 +16,8 @@ const SKIP_SHORTCUT = 'Control+Alt+F10';
 const DEVELOPER_PORTAL = 'https://discord.com/developers/applications';
 const PREVIEW_MS = 1500;
 const CURSOR_MS = 80;
+const SKIP_BUTTON = { width: 84, height: 34 };
+const SKIP_BUTTON_MARGIN = 8;
 // Le temps que Discord ajoute l'aperçu d'un lien à un message.
 const EMBED_WAIT_MS = 3000;
 // Voir le salon + lire l'historique : le bot n'a besoin de rien d'autre.
@@ -34,6 +36,8 @@ let tray;
 let overlay = null;
 let overlayReady = false;
 let settings = null;
+let skipButton = null;
+let card = null; // place de la carte dans la fenêtre des médias
 let previewTimer = null;
 let cursorTimer = null;
 let quitting = false;
@@ -84,6 +88,7 @@ function createOverlay() {
   });
   overlay.webContents.on('render-process-gone', () => {
     stopWatchingCursor();
+    card = null;
     overlay.destroy();
     if (quitting) return;
     createOverlay();
@@ -113,28 +118,68 @@ function showItem(item) {
 }
 
 /**
- * Signale la position de la souris à la fenêtre, qui laisse passer les clics et
- * ne la voit donc pas elle-même. Electron sait la transmettre, mais en écoutant
- * toute la souris, ce qui peut ralentir un jeu : on la relève seulement ici,
- * pendant la lecture.
+ * Montre « Passer » quand la souris est sur la carte. La fenêtre des médias
+ * laisse passer les clics et ne voit donc pas la souris : on la relève ici,
+ * pendant la lecture. Écouter toute la souris pourrait ralentir un jeu.
  */
 function watchCursor() {
   if (cursorTimer || quitting) return;
-  let wasInside = false;
   cursorTimer = setInterval(() => {
-    const cursor = screen.getCursorScreenPoint();
-    const { x, y, width, height } = overlay.getBounds();
-    const point = { x: cursor.x - x, y: cursor.y - y };
-    const inside = point.x >= 0 && point.y >= 0 && point.x < width && point.y < height;
-    if (inside || wasInside) overlay.webContents.send('cursor', inside ? point : null);
-    wasInside = inside;
+    const { x, y } = screen.getCursorScreenPoint();
+    const area = overlay.getBounds();
+    const left = area.x + (card?.x ?? 0);
+    const top = area.y + (card?.y ?? 0);
+    const over = card && x >= left && x < left + card.width && y >= top && y < top + card.height;
+    if (over) showSkipButton(left + card.width, top);
+    else hideSkipButton();
   }, CURSOR_MS);
 }
 
 function stopWatchingCursor() {
   clearInterval(cursorTimer);
   cursorTimer = null;
-  overlay?.setIgnoreMouseEvents(true);
+  hideSkipButton();
+}
+
+/**
+ * Le bouton a sa propre fenêtre, opaque : rendre une fenêtre transparente
+ * cliquable au moment du survol ne marche pas sur tous les PC.
+ */
+function createSkipButton() {
+  skipButton = new BrowserWindow({
+    ...SKIP_BUTTON,
+    useContentSize: true,
+    show: false,
+    frame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    title: 'LiveChat',
+    backgroundColor: '#ffb84d',
+    webPreferences: { preload: path.join(__dirname, '..', 'overlay', 'skip-preload.js'), backgroundThrottling: false, spellcheck: false },
+  });
+  lockNavigation(skipButton);
+  skipButton.loadFile(path.join(__dirname, '..', 'overlay', 'skip.html'));
+}
+
+function showSkipButton(right, top) {
+  const x = Math.round(right - SKIP_BUTTON.width - SKIP_BUTTON_MARGIN);
+  const y = Math.round(top + SKIP_BUTTON_MARGIN);
+  const now = skipButton.getBounds();
+  if (now.x !== x || now.y !== y) skipButton.setBounds({ x, y, ...SKIP_BUTTON });
+  if (skipButton.isVisible()) return;
+  skipButton.setAlwaysOnTop(true, 'screen-saver');
+  skipButton.showInactive();
+  skipButton.moveTop();
+}
+
+function hideSkipButton() {
+  if (skipButton?.isVisible()) skipButton.hide();
 }
 
 function sendWaiting() {
@@ -271,7 +316,7 @@ function applySettings(patch) {
 
   bot.channelId = now.channelId;
   if (overlayReady) sendOverlaySettings();
-  if (changed('volume') && queue.current?.site === 'tiktok') setEmbedVolume();
+  if (changed('volume') && overlayReady) setEmbedVolume();
   if (changed('corner', 'size', 'margin', 'displayId')) previewPlacement();
   if (changed('paused') && now.paused) queue.clear();
   if (changed('autostart')) applyAutostart();
@@ -421,10 +466,12 @@ function start() {
     ipcMain.handle(name, (_event, argument) => action(argument));
   }
   ipcMain.handle('embed-volume', setEmbedVolume);
-  ipcMain.on('clickable', (_event, clickable) => overlay.setIgnoreMouseEvents(!(clickable && cursorTimer)));
+  ipcMain.on('card', (_event, bounds) => (card = bounds));
+  ipcMain.on('skip-clicked', () => queue.skip());
   ipcMain.on('done', (_event, id) => queue.done(id));
 
   createOverlay();
+  createSkipButton();
   createTray();
   globalShortcut.register(SKIP_SHORTCUT, () => queue.skip());
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) {

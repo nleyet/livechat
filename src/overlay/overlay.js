@@ -32,7 +32,7 @@ function stop() {
   }
   holder.replaceChildren();
   card.hidden = true;
-  hover(null);
+  reportCard();
 }
 
 /* ---------- Mise en page ---------- */
@@ -96,6 +96,7 @@ function layout() {
     [, mediaHeight] = fitMedia(Math.max(room - headerHeight(), mediaHeight * 0.5));
     if (headerHeight() + mediaHeight > room) header.style.height = `${room - mediaHeight}px`;
   }
+  reportCard();
 }
 
 setInterval(() => {
@@ -123,27 +124,12 @@ function countdown(seconds) {
   return () => (performance.now() - start) / (seconds * 1000);
 }
 
-/* ---------- Survol ---------- */
-
-let clickable = false;
-
-/** Montre le bouton sous la souris ; la fenêtre ne prend les clics que sur lui. */
-function hover(point) {
-  const over = (element) => {
-    if (!point || !playback) return false;
-    const { left, right, top, bottom } = element.getBoundingClientRect();
-    return point.x >= left && point.x < right && point.y >= top && point.y < bottom;
-  };
-  const visible = over(card) && !card.classList.contains('loading');
-  const onButton = visible && over($('skip'));
-  card.classList.toggle('hover', visible);
-  $('skip').classList.toggle('hover', onButton);
-  if (onButton === clickable) return;
-  clickable = onButton;
-  livechat.setClickable(clickable);
+/** Dit où se trouve la carte : le processus principal y pose le bouton « Passer ». */
+function reportCard() {
+  const shown = playback && !card.classList.contains('loading');
+  const { x, y, width, height } = card.getBoundingClientRect();
+  livechat.setCard(shown ? { x, y, width, height } : null);
 }
-
-$('skip').addEventListener('click', () => playback && livechat.done(playback.item.id));
 
 /* ---------- Lecture ---------- */
 
@@ -184,7 +170,10 @@ function playEmbed(item) {
   let duration = 0;
   current.player = createEmbedPlayer(item.site, element, {
     volume: () => settings.volume,
-    ready: () => card.classList.remove('loading'),
+    ready: () => {
+      card.classList.remove('loading');
+      reportCard();
+    },
     playing: () => {
       clearTimeout(stallTimer);
       if (limit) return;
@@ -240,7 +229,7 @@ function playFile(item) {
     if (!active()) return;
     clearTimeout(loadTimer);
     sourceIndex += 1;
-    if (sourceIndex >= item.sources.length) return finish();
+    if (sourceIndex >= item.sources.length) return item.backup ? play({ ...item, ...item.backup, backup: null }) : finish();
     loadTimer = after(LOAD_TIMEOUT_MS, nextSource);
     element.src = item.sources[sourceIndex];
   };
@@ -311,5 +300,4 @@ livechat.on('preview', (visible) => {
 livechat.on('waiting', (count) => {
   $('waiting').textContent = count ? `${count} en attente` : '';
 });
-livechat.on('cursor', hover);
 addEventListener('resize', layout);
