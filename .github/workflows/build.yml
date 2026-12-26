@@ -1,16 +1,16 @@
 name: Sonde
 on: push
-permissions: { contents: read, actions: read }
 jobs:
-  maj:
-    runs-on: windows-latest
-    timeout-minutes: 9
-    env: { GH_TOKEN: '${{ github.token }}' }
+  tiktok:
+    strategy: { matrix: { os: [windows-latest, ubuntu-latest] } }
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - run: npm ci
       - shell: bash
         run: |
-          gh run download 51954174898 -n windows -D dist
-          gh release download v1.5.1 --pattern 'LiveChat-Setup-*.exe' --dir previous
-          node test/e2e/update.js previous/LiveChat-Setup-1.5.1.exe dist
+          V=https://offload.tnktok.com/generate/video/6718335390845095173
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
+          for i in 1 2 3; do
+            curl -sL -m 15 -A "$UA" -H 'Range: bytes=0-' -o a -w "SONDE sans %{http_code} %{size_download} %{content_type} %{url_effective}\n" "$V" | cut -c1-150
+            curl -sL -m 15 -A "$UA" -H 'Range: bytes=0-' -e http://tauri.localhost/ -o a -w "SONDE avec %{http_code} %{size_download} %{content_type}\n" "$V"
+            curl -s -m 15 -A "$UA" -D - -o /dev/null "$V" | head -12 | cut -c1-120
+          done
