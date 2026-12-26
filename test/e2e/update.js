@@ -88,6 +88,7 @@ function start(exe, env = {}, ...args) {
     await window.livechat.connect('fausse.cle.de.test');
     await window.livechat.update({ volume: 12, corner: 'top-left', autostart: true });
   })()`);
+  await sleep(12_000); // Electron n'écrit qu'après coup la clé qui protège celle du bot
   await kill(OLD);
   start(OLD, {}, '--hidden');
   await sleep(12_000);
