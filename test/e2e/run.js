@@ -33,7 +33,7 @@ function realClick({ x, y }) {
     [void][Test.Mouse]::SetCursorPos(${x}, ${y})
     Start-Sleep -Milliseconds 100
     [Test.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 60
+    Start-Sleep -Milliseconds 250
     [Test.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)`;
   execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'inherit' });
 }
