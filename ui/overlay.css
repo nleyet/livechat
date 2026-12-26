@@ -42,10 +42,12 @@ body[data-corner$="right"] { justify-content: flex-end; }
   overflow-wrap: anywhere;
 }
 
-#footer { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 10px; }
+#footer { flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px; }
 #track { flex: 1; height: 4px; border-radius: 2px; background: #3b4159; overflow: hidden; }
 #progress { height: 100%; background: #ffb84d; transform: scaleX(0); transform-origin: left; }
-#waiting { font-size: 12px; line-height: 1; color: #a9b0c7; white-space: nowrap; }
+#left, #waiting { font-size: 12px; line-height: 1; color: #a9b0c7; white-space: nowrap; }
+#left { font-variant-numeric: tabular-nums; }
+#left:empty, #waiting:empty { display: none; }
 
 #skip {
   position: absolute;

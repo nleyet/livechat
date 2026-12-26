@@ -110,6 +110,12 @@ async function main() {
     assert.equal(await overlay.textContent('#waiting'), '1 en attente');
     const progress = () => overlay.evaluate(() => Number(/scaleX\((.*)\)/.exec(document.querySelector('#progress').style.transform)?.[1]));
     await until('barre de progression', async () => (await progress()) > 0.4);
+    const time = await overlay.evaluate(() => {
+      const { currentTime, duration } = document.querySelector('#media video');
+      return { left: duration - currentTime, shown: document.querySelector('#left').textContent };
+    });
+    assert.match(time.shown, /^-0:\d\d$/);
+    assert.ok(Math.abs(Number(time.shown.slice(3)) - time.left) < 0.7, `temps restant : ${JSON.stringify(time)}`);
     await shot('3-video');
     await update({ volume: 80, imageSeconds: 1 });
     await until('volume modifié en direct', async () => Math.abs((await video())?.volume - 0.8) < 0.01);

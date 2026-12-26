@@ -25,7 +25,7 @@ Quelqu'un poste une vidéo dans le salon : elle se joue dans un coin de l'écran
 - Les MP3 et autres sons, avec le nom du fichier à la place de l'image.
 - Les messages sans média, si on coche l'option.
 
-Les médias passent un par un, avec une barre de progression et le nombre de médias en attente. Les messages de bots sont toujours ignorés.
+Les médias passent un par un, avec le temps restant, une barre de progression et le nombre de médias en attente. Les messages de bots sont toujours ignorés.
 
 ## Installer
 

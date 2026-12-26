@@ -16,7 +16,7 @@ const holder = $('media');
 
 let settings = { corner: 'bottom-right', volume: 50, showCaption: true, imageSeconds: 6, maxVideoSeconds: 0 };
 // { item, element, player, width, height, timers, progress }
-// `progress` renvoie l'avancement entre 0 et 1.
+// `progress` renvoie les secondes écoulées et la durée totale.
 let playback = null;
 
 function stop() {
@@ -99,9 +99,20 @@ function layout() {
   reportCard();
 }
 
+/** 83 secondes donnent « 1:23 ». */
+function clock(seconds) {
+  const whole = Math.max(Math.round(seconds), 0);
+  const [hours, minutes] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60];
+  const parts = hours ? [hours, String(minutes).padStart(2, '0')] : [minutes];
+  return [...parts, String(whole % 60).padStart(2, '0')].join(':');
+}
+
 setInterval(() => {
   if (!playback) return;
-  const done = Math.min(Math.max(playback.progress?.() || 0, 0), 1);
+  const [elapsed, total] = playback.progress?.() ?? [0, 0];
+  const done = Math.min(Math.max(elapsed / total || 0, 0), 1);
+  const left = total > 0 && Number.isFinite(total) ? `-${clock(total - elapsed)}` : '';
+  if ($('left').textContent !== left) $('left').textContent = left;
   $('progress').style.transform = `scaleX(${done})`;
   const hidden = header.scrollHeight - header.clientHeight;
   // Un temps d'arrêt au début et à la fin, pour lire le premier et le dernier écran.
@@ -111,6 +122,7 @@ setInterval(() => {
 function open(current) {
   playback = current;
   $('progress').style.transform = 'scaleX(0)';
+  $('left').textContent = '';
   fillHeader(current.item);
   header.scrollTop = 0;
   card.classList.add('loading');
@@ -121,7 +133,7 @@ function open(current) {
 /** Avancement d'un média affiché pendant une durée fixe à partir de maintenant. */
 function countdown(seconds) {
   const start = performance.now();
-  return () => (performance.now() - start) / (seconds * 1000);
+  return () => [(performance.now() - start) / 1000, seconds];
 }
 
 /** Dit à l'appli, qui suit la souris, où sont la carte et le bouton « Passer ». */
@@ -194,8 +206,8 @@ function playEmbed(item, { site, url, vertical, photo }) {
       if (total) duration = total;
       if (!limit || photo || !duration || now === undefined) return;
       start ??= now;
-      const done = (now - start) / Math.min(duration - start, limit);
-      current.progress = () => done;
+      const progress = [now - start, Math.min(duration - start, limit)];
+      current.progress = () => progress;
     },
     buffering: () => {
       clearTimeout(stallTimer);
@@ -270,7 +282,7 @@ function playFile(item) {
       return;
     }
     const limit = settings.maxVideoSeconds || Infinity;
-    current.progress = () => element.currentTime / Math.min(element.duration || Infinity, limit);
+    current.progress = () => [element.currentTime, Math.min(element.duration || Infinity, limit)];
     if (settings.maxVideoSeconds) after(limit * 1000, finish);
   };
 
