@@ -124,11 +124,20 @@ function countdown(seconds) {
   return () => (performance.now() - start) / (seconds * 1000);
 }
 
-/** Dit où se trouve la carte : le processus principal y pose le bouton « Passer ». */
+/** Dit à l'appli, qui suit la souris, où sont la carte et le bouton « Passer ». */
 function reportCard() {
   const shown = playback && !card.classList.contains('loading');
-  const { x, y, width, height } = card.getBoundingClientRect();
-  livechat.setCard(shown ? { x, y, width, height } : null);
+  const place = (element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { x, y, width, height };
+  };
+  livechat.card(shown ? { card: place(card), button: place($('skip')) } : null);
+}
+
+// La fenêtre se cache souvent avant qu'on relâche la souris. La page croit alors
+// le bouton toujours enfoncé et n'annonce plus d'appui : on écoute aussi la fin.
+for (const event of ['pointerdown', 'mousedown', 'click']) {
+  $('skip').addEventListener(event, () => playback && livechat.done(playback.item.id));
 }
 
 /* ---------- Lecture ---------- */
@@ -136,7 +145,7 @@ function reportCard() {
 function play(item) {
   stop();
   if (item.kind === 'text') playText(item);
-  else if (item.kind === 'embed') playEmbed(item);
+  else if (item.kind === 'embed') playEmbed(item, item.player);
   else playFile(item);
 }
 
@@ -151,10 +160,10 @@ function playText(item) {
 }
 
 /** Lecteur officiel de YouTube ou TikTok, piloté par messages. */
-function playEmbed(item) {
+function playEmbed(item, { site, url, vertical, photo }) {
   const element = document.createElement('iframe');
   element.allow = 'autoplay; encrypted-media';
-  const [width, height] = item.vertical ? [9, 16] : [16, 9];
+  const [width, height] = vertical ? [9, 16] : [16, 9];
   const current = { item, element, width, height, timers: new Set() };
 
   const finish = () => playback === current && livechat.done(item.id);
@@ -168,7 +177,7 @@ function playEmbed(item) {
   let stallTimer = after(LOAD_TIMEOUT_MS);
   let start = null;
   let duration = 0;
-  current.player = createEmbedPlayer(item.site, element, {
+  current.player = createEmbedPlayer(site, element, {
     volume: () => settings.volume,
     ready: () => {
       card.classList.remove('loading');
@@ -177,13 +186,13 @@ function playEmbed(item) {
     playing: () => {
       clearTimeout(stallTimer);
       if (limit) return;
-      limit = item.photo ? settings.imageSeconds : settings.maxVideoSeconds || EMBED_MAX_SECONDS;
+      limit = photo ? settings.imageSeconds : settings.maxVideoSeconds || EMBED_MAX_SECONDS;
       after(limit * 1000);
-      if (item.photo) current.progress = countdown(limit);
+      if (photo) current.progress = countdown(limit);
     },
     time: (now, total) => {
       if (total) duration = total;
-      if (!limit || item.photo || !duration || now === undefined) return;
+      if (!limit || photo || !duration || now === undefined) return;
       start ??= now;
       const done = (now - start) / Math.min(duration - start, limit);
       current.progress = () => done;
@@ -196,9 +205,19 @@ function playEmbed(item) {
     failed: finish,
   });
 
-  element.src = item.sources[0];
+  element.src = url;
   open(current);
   layout();
+}
+
+/** La vidéo de test vient de l'appli ; sous Linux, une vidéo ne peut pas la lire directement. */
+async function setSource(element, url) {
+  if (/^https?:/.test(url)) {
+    element.src = url;
+    return;
+  }
+  const file = await (await fetch(url)).blob();
+  element.src = URL.createObjectURL(file);
 }
 
 /** Un son n'a pas d'image : son nom prend la place du média. */
@@ -229,9 +248,13 @@ function playFile(item) {
     if (!active()) return;
     clearTimeout(loadTimer);
     sourceIndex += 1;
-    if (sourceIndex >= item.sources.length) return item.backup ? play({ ...item, ...item.backup, backup: null }) : finish();
+    if (sourceIndex >= item.sources.length) {
+      if (!item.player) return finish();
+      stop();
+      return playEmbed(item, item.player);
+    }
     loadTimer = after(LOAD_TIMEOUT_MS, nextSource);
-    element.src = item.sources[sourceIndex];
+    setSource(element, item.sources[sourceIndex]);
   };
 
   const reveal = (width, height) => {
@@ -300,4 +323,9 @@ livechat.on('preview', (visible) => {
 livechat.on('waiting', (count) => {
   $('waiting').textContent = count ? `${count} en attente` : '';
 });
+livechat.on('hover', (over) => {
+  card.classList.toggle('hover', over.card);
+  $('skip').classList.toggle('hover', over.button);
+});
 addEventListener('resize', layout);
+livechat.overlayReady();

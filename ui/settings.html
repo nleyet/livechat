@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src ipc: http://ipc.localhost">
 <title>LiveChat</title>
 <link rel="stylesheet" href="settings.css">
 </head>
@@ -57,7 +57,7 @@
     </label>
     <label class="check"><input type="checkbox" data-setting="showCaption"> Afficher l'auteur et le texte</label>
     <label class="check"><input type="checkbox" data-setting="showText"> Afficher aussi les messages sans média</label>
-    <label class="check"><input type="checkbox" data-setting="autostart"> Lancer LiveChat au démarrage de Windows</label>
+    <label class="check"><input type="checkbox" data-setting="autostart"> Lancer LiveChat au démarrage de l'ordinateur</label>
     <div class="actions">
       <button class="primary" id="test">Lancer un test</button>
       <button id="skip">Passer ce média</button>

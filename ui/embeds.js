@@ -47,14 +47,16 @@ function youTubeProtocol(send, on) {
 
 function tikTokProtocol(send, on) {
   const command = (type, value) => send({ type, value, 'x-tiktok-player': true });
+  // Compris par `player.js`, chargé dans la page du lecteur.
+  const setVolume = (volume) => send({ livechatVolume: volume / 100 });
   let unmuted = false;
   return {
     loaded: () => {},
-    receive: async (data) => {
+    receive: (data) => {
       if (!data?.['x-tiktok-player']) return;
       const { type, value } = data;
       if (type === 'onPlayerReady') {
-        await livechat.setEmbedVolume();
+        setVolume(on.volume());
         on.ready();
       } else if (type === 'onStateChange') {
         if (value === 0) on.ended();
@@ -70,7 +72,7 @@ function tikTokProtocol(send, on) {
         on.failed(value);
       }
     },
-    setVolume: () => {}, // appliqué par le processus principal
+    setVolume,
     destroy: () => {},
   };
 }

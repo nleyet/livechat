@@ -1,4 +1,6 @@
 node_modules/
+target/
+gen/
 dist/
 previous/
 *.log

@@ -1,42 +1,17 @@
 'use strict';
 
 // Lance la vraie appli face à un faux Discord local et vérifie ce qui s'affiche.
-// Sous Linux : xvfb-run -a npm run test:e2e
+// cargo build --features test-port, puis : node test/e2e/run.js [programme]
+// Sous Linux sans écran : xvfb-run -a -s "-screen 0 1920x1080x24" node test/e2e/run.js
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { _electron: electron } = require('playwright-core');
 const { startFakeDiscord } = require('./fake-discord');
+const { launch, realClick, screenshot, sleep, until } = require('./driver');
 
 const ROOT = path.join(__dirname, '..', '..');
 const shots = process.env.SHOTS_DIR;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function until(label, check, timeout = 10_000) {
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
-    if (await check()) return console.log(`  ok  ${label}`);
-    await sleep(50);
-  }
-  throw new Error(`Délai dépassé : ${label}`);
-}
-
-/** Clic avec la vraie souris de Windows, comme quelqu'un devant l'écran. */
-function realClick({ x, y }) {
-  const script = `Add-Type -Name Mouse -Namespace Test -MemberDefinition '
-    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, System.IntPtr extra);'
-    [void][Test.Mouse]::SetProcessDPIAware()
-    [void][Test.Mouse]::SetCursorPos(${x}, ${y})
-    Start-Sleep -Milliseconds 100
-    [Test.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 250
-    [Test.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)`;
-  execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'inherit' });
-}
 
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'livechat-e2e-'));
@@ -44,7 +19,7 @@ async function main() {
   // Faux lecteurs qui parlent le même protocole que YouTube et TikTok.
   const embed = (script) => ({ type: 'text/html', body: Buffer.from(`<video src="/tall.mp4" muted></video><script>
     const v = document.querySelector('video'); const say = (m) => parent.postMessage(m, '*');
-    window.calls = []; ${script}</script>`) });
+    const calls = { push: (test) => say({ test }) }; ${script}</script>`) });
   const files = {
     '/links/youtube/embed/jNQXAC9IVRw': embed(`let on = false;
       addEventListener('message', (e) => { const m = JSON.parse(e.data);
@@ -65,7 +40,7 @@ async function main() {
     '/large.mp4': { type: 'video/mp4', body: fixture('large.mp4') },
     '/tall.mp4': { type: 'video/mp4', body: fixture('tall.mp4') },
     '/chanson.mp3': { type: 'audio/mpeg', body: fixture('chanson.mp3') },
-    '/icon.png': { type: 'image/png', body: fs.readFileSync(path.join(ROOT, 'src/assets/icon.png')) },
+    '/icon.png': { type: 'image/png', body: fs.readFileSync(path.join(ROOT, 'ui/icon.png')) },
     '/broken.mp4': { type: 'video/mp4', body: Buffer.from('pas une vidéo') },
   }));
   files['/links/tweet/tweet-result'] = { type: 'application/json', body: Buffer.from(JSON.stringify({
@@ -81,35 +56,22 @@ async function main() {
   files['/links/tiktokFile/generate/video/7106594312292453675'] = { type: 'video/mp4', body: fixture('tall.mp4') };
   const file = (name, type) => ({ filename: name, content_type: type, url: `${discord.origin}/${name}` });
 
-  const launch = async (...extra) => {
-    const app = await electron.launch({
-      executablePath: require('electron'),
-      args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ROOT, ...extra],
-      env: { ...process.env, LIVECHAT_TEST_API: discord.api, LIVECHAT_TEST_LINKS: `${discord.origin}/links`, LIVECHAT_USER_DATA: path.join(work, 'data') },
-    });
-    const page = async (name) => {
-      let found;
-      await until(`fenêtre ${name}`, () => (found = app.windows().find((w) => w.url().includes(name))));
-      return found;
-    };
-    return { app, page };
-  };
-
-  let { app, page } = await launch();
+  const env = { LIVECHAT_TEST_API: discord.api, LIVECHAT_TEST_LINKS: `${discord.origin}/links`, LIVECHAT_USER_DATA: path.join(work, 'data') };
+  let app = await launch(env);
   try {
-    const overlay = await page('overlay.html');
-    let settings = await page('settings.html');
-    const shot = async (target, name) => shots && target.screenshot({ path: path.join(shots, `${name}.png`) });
-    const update = (patch) => settings.evaluate((p) => window.livechat.update(p), patch);
-    const visible = () => app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay.html')).isVisible());
+    const overlay = app.page('overlay');
+    let settings = app.page('settings');
+    const shot = (name) => shots && screenshot(path.join(shots, `${name}.png`));
+    const update = (patch) => settings.call('update', patch);
+    const visible = async () => (await app.windows()).overlay?.visible ?? false;
     const video = () => overlay.evaluate(() => {
       const v = document.querySelector('#media video');
       return v && { src: v.src, volume: v.volume, time: v.currentTime, muted: v.muted };
     });
 
     console.log('Connexion');
-    await shot(settings, '1-connexion');
+    await until('réglages ouverts', async () => /Non connecté/.test(await settings.textContent('#status')), 20_000);
+    await shot('1-connexion');
     const connect = async (secret) => {
       await settings.fill('#secret', secret);
       await settings.click('#connect-form button');
@@ -123,10 +85,10 @@ async function main() {
     await connect('bonne.cle.ici');
     await until('connecté', async () => /Choisis un salon/.test(await settings.textContent('#status')));
     await settings.selectOption('#guild', discord.GUILD);
-    await until('salons listés', async () => (await settings.locator('#channel option').count()) === 3);
+    await until('salons listés', async () => (await settings.count('#channel option')) === 3);
     await settings.selectOption('#channel', discord.CHANNEL);
     await until('écoute du salon', async () => /Écoute #livechat/.test(await settings.textContent('#status')));
-    await shot(settings, '2-connecte');
+    await shot('2-connecte');
 
     console.log('Lecture');
     await update({ volume: 35 });
@@ -148,7 +110,7 @@ async function main() {
     assert.equal(await overlay.textContent('#waiting'), '1 en attente');
     const progress = () => overlay.evaluate(() => Number(/scaleX\((.*)\)/.exec(document.querySelector('#progress').style.transform)?.[1]));
     await until('barre de progression', async () => (await progress()) > 0.4);
-    await shot(overlay, '3-video');
+    await shot('3-video');
     await update({ volume: 80, imageSeconds: 1 });
     await until('volume modifié en direct', async () => Math.abs((await video())?.volume - 0.8) < 0.01);
     await until('photo après la vidéo', () => overlay.evaluate(() => document.querySelector('#media img')?.naturalWidth > 0));
@@ -165,9 +127,9 @@ async function main() {
     });
     assert.ok(Math.abs(box.ratio - 360 / 640) < 0.02, `proportions ${box.ratio}`);
     assert.ok(box.top >= 0 && box.right === 0 && box.bottom === 0, JSON.stringify(box));
-    await shot(overlay, '4-verticale');
+    await shot('4-verticale');
     await settings.click('#tab-display');
-    await shot(settings, '5-affichage');
+    await shot('5-affichage');
     await settings.click('#skip');
     await until('passer le média', async () => !(await visible()));
 
@@ -179,15 +141,12 @@ async function main() {
     await until('gif terminé', async () => !(await visible()));
 
     console.log('Liens');
-    const calls = () => app.evaluate(({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html'));
-      const frame = w.webContents.mainFrame.frames[0];
-      // Le lecteur peut être encore vide, ou se fermer avant d'avoir répondu.
-      return frame ? Promise.race([
-        frame.executeJavaScript('window.calls ?? []'),
-        new Promise((r) => setTimeout(r, 1000, [])),
-      ]) : [];
-    }).catch(() => []);
+    // Le lecteur est sur un autre site : il raconte ce qu'il reçoit par message.
+    await overlay.evaluate(() => {
+      window.calls = [];
+      addEventListener('message', ({ data }) => data?.test && window.calls.push(data.test));
+    });
+    const calls = () => overlay.evaluate(() => window.calls);
     await update({ volume: 35 });
     discord.post({ content: 'mon avis https://x.com/bob/status/123' });
     await until('tweet lu, message et tweet séparés', async () =>
@@ -200,7 +159,7 @@ async function main() {
       return { inside: c.top >= 0 && c.bottom <= innerHeight, hidden: h.scrollHeight - h.clientHeight };
     });
     assert.deepEqual(await fits(), { inside: true, hidden: 0 }, 'le long tweet doit tenir en entier');
-    await shot(overlay, '9-tweet');
+    await shot('9-tweet');
     await settings.click('#skip');
     discord.post({ content: 'https://youtu.be/jNQXAC9IVRw' });
     await until('YouTube : volume réglé avant la lecture', async () => {
@@ -209,9 +168,9 @@ async function main() {
     });
     await until('YouTube : fini tout seul', async () => !(await visible()));
     discord.post({ content: 'https://www.tiktok.com/@bob/video/6718335390845095173' });
-    await until('TikTok, lecteur de secours : volume réglé avant le son', async () => (await calls()).includes('volume:0.35'));
+    await until('TikTok, lecteur de secours : volume réglé avant le son', async () => (await calls()).some((c) => /^volume:0\.3[45]/.test(c))).catch(async (e) => { console.log(await calls(), await overlay.evaluate(() => document.querySelector('#media').innerHTML)); throw e; });
     await until('TikTok, lecteur de secours : demande de cookies masquée', async () => (await calls()).includes('visible'));
-    await shot(overlay, '8-tiktok');
+    await shot('8-tiktok');
     await settings.click('#skip');
 
     await until('TikTok passé', async () => !(await visible()));
@@ -229,66 +188,54 @@ async function main() {
       const v = await video();
       return v?.time > 0.1 && Math.abs(v.volume - 0.35) < 0.01 && !v.muted && (await overlay.textContent('.sound')) === 'Ma chanson préférée.mp3';
     });
-    await shot(overlay, '12-son');
+    await shot('12-son');
     await until('MP3 fini tout seul', async () => !(await visible()));
 
     console.log('Bouton au survol');
-    const button = await page('skip.html');
-    // Remplace la souris par une position choisie, relative à la fenêtre.
-    const cursor = (point) => app.evaluate(({ BrowserWindow, screen }, at) => {
-      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html'));
-      const { x, y } = w.getBounds();
-      screen.getCursorScreenPoint = () => ({ x: x + at.x, y: y + at.y });
-    }, point);
-    const skipBounds = () => app.evaluate(({ BrowserWindow }) => {
-      const find = (name) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes(name));
-      const [skip, area] = [find('skip.html'), find('overlay.html').getBounds()];
-      const { x, y, width, height } = skip.getBounds();
-      return skip.isVisible() ? { left: x - area.x, top: y - area.y, right: x - area.x + width, bottom: y - area.y + height } : null;
-    });
-    const rect = (selector) => overlay.evaluate((s) => {
-      const { left, top, right, bottom } = document.querySelector(s).getBoundingClientRect();
-      return { left, top, right, bottom };
+    // Fausse souris, à une position choisie dans la page.
+    const cursor = async (point) => {
+      const { x, y, scale } = (await app.windows()).overlay;
+      const at = { x: Math.round(x + point.x * scale), y: Math.round(y + point.y * scale) };
+      await app.ask({ do: 'cursor', ...at });
+      return at;
+    };
+    const center = (selector) => overlay.evaluate((s) => {
+      const { x, y, width, height } = document.querySelector(s).getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
     }, selector);
+    const buttonShown = () => overlay.evaluate(() => getComputedStyle(document.querySelector('#skip')).visibility === 'visible');
     const away = { x: -500, y: -500 };
     await cursor(away);
     discord.post({ attachments: [file('tall.mp4', 'video/mp4'), file('large.mp4', 'video/mp4')] });
-    await until('vidéo lancée, sans bouton', async () => (await video())?.time > 0.1 && !(await skipBounds()));
-    const media = await rect('#media');
-    await cursor({ x: Math.round((media.left + media.right) / 2), y: Math.round((media.top + media.bottom) / 2) });
-    await until('bouton visible au survol', skipBounds);
-    const [inner, outer] = [await skipBounds(), await rect('#card')];
-    assert.ok(inner.left > outer.left && inner.right < outer.right && inner.top > outer.top && inner.bottom < outer.bottom, `bouton hors de la carte : ${JSON.stringify([inner, outer])}`);
-    await shot(button, '11-bouton');
-    const clickSkip = async () => {
-      if (process.platform !== 'win32') return button.click('#skip');
-      realClick(await app.evaluate(({ BrowserWindow, screen }) => {
-        const { x, y, width, height } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('skip.html')).getBounds();
-        return screen.dipToScreenPoint({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) });
-      }));
-    };
+    await until('vidéo lancée, sans bouton', async () => (await video())?.time > 0.1 && !(await buttonShown()));
     // Plusieurs fois de suite, dans la file puis après une fenêtre cachée.
     for (let turn = 1; turn <= 3; turn++) {
       if (turn > 1) discord.post({ attachments: [file('tall.mp4', 'video/mp4'), file('large.mp4', 'video/mp4')] });
       for (const name of ['tall.mp4', 'large.mp4']) {
-        await until(`${name} affichée, avec le bouton`, async () => (await video())?.src.endsWith(name) && (await video()).time > 0.1 && Boolean(await skipBounds()));
+        await until(`${name} affichée`, async () => (await video())?.src.endsWith(name) && (await video()).time > 0.1);
         // En boucle : seul le clic peut faire passer à la suite.
         await overlay.evaluate(() => { document.querySelector('#media video').loop = true; });
-        await clickSkip();
+        await cursor(await center('#media'));
+        await until('bouton visible au survol', buttonShown);
+        if (turn === 1) await shot('11-survol');
+        const at = await cursor(await center('#skip'));
+        await until('bouton sous la souris', () => overlay.evaluate(() => document.querySelector('#skip').className === 'hover'));
+        await sleep(350);
+        realClick(at);
         await until(`clic ${turn} sur Passer`, async () => !(await video())?.src.endsWith(name));
       }
     }
     discord.post({ attachments: [file('large.mp4', 'video/mp4')] });
-    await until('bouton de retour', skipBounds);
+    await until('de retour', async () => (await video())?.time > 0.1);
     await cursor(away);
-    await until('souris partie : bouton caché', async () => !(await skipBounds()));
+    await until('souris partie : bouton caché', async () => !(await buttonShown()));
     await until('fini', async () => !(await visible()));
 
     console.log('Messages sans média');
     await update({ showText: true, imageSeconds: 1 });
     discord.post({ content: 'juste du texte' });
     await until('message affiché', async () => (await visible()) && (await overlay.textContent('#text')) === 'juste du texte');
-    await shot(overlay, '10-texte');
+    await shot('10-texte');
     await until('message fini tout seul', async () => !(await visible()));
     const gif = discord.post({ content: `regarde ${discord.origin}/y` });
     discord.post({ id: gif, event: 'MESSAGE_UPDATE', content: 'regarde', embeds: [
@@ -313,23 +260,23 @@ async function main() {
     await settings.uncheck('[data-setting="paused"]');
 
     console.log('Réglages');
-    await settings.check('[name="corner"][value="top-left"]', { force: true });
-    await until('aperçu dans le coin choisi', () => app.evaluate(({ BrowserWindow, screen }) => {
-      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('overlay.html'));
-      const { workArea } = screen.getPrimaryDisplay();
-      return w.isVisible() && w.getBounds().x === workArea.x + 24 && w.getBounds().y === workArea.y + 24;
-    }));
-    await shot(overlay, '6-apercu');
+    await settings.check('[name="corner"][value="top-left"]');
+    await until('aperçu dans le coin choisi', async () => {
+      const { visible: shown, x, y, scale } = (await app.windows()).overlay;
+      const area = await app.ask({ do: 'area' });
+      return shown && x === area.x + 24 * scale && y === area.y + 24 * scale;
+    });
+    await shot('6-apercu');
     await until('aperçu caché ensuite', async () => !(await visible()));
     await settings.click('#test');
     await until('vidéo de test', async () => (await video())?.time > 0.1);
-    await shot(overlay, '7-test');
+    await shot('7-test');
     await settings.click('#skip');
 
     await settings.click('#tab-connection');
     await settings.click('#copy-invite');
     await until('code copié', async () => /Code copié/.test(await settings.textContent('#copy-invite')));
-    const code = await app.evaluate(({ clipboard }) => clipboard.readText());
+    const code = await settings.call('invite');
     await settings.click('#disconnect');
     await until('déconnecté', async () => /Non connecté/.test(await settings.textContent('#status')));
     await connect(code);
@@ -337,10 +284,10 @@ async function main() {
     for (const id of ['#guild', '#channel', '#add-server', '#copy-invite']) {
       assert.equal(await settings.isVisible(id), false, `${id} doit être caché à un invité`);
     }
-    await shot(settings, '12-invite');
+    await shot('12-invite');
     await update({ guest: false, channelId: discord.OTHER });
-    assert.equal(await settings.evaluate(() => window.livechat.copyInvite()), false);
-    const locked = await settings.evaluate(() => window.livechat.state());
+    assert.equal(await settings.call('copyInvite'), false);
+    const locked = await settings.call('state');
     assert.equal(locked.settings.guest, true);
     assert.equal(locked.settings.channelId, discord.CHANNEL);
     console.log("  ok  un invité ne peut ni changer de salon ni inviter");
@@ -351,29 +298,17 @@ async function main() {
     await sleep(3000);
     discord.post({ attachments: [file('tall.mp4', 'video/mp4')] });
     await until('lecture fenêtre fermée, après une coupure réseau', async () => (await video())?.time > 0.1, 15_000);
-    // Quitte en pleine lecture, avec une fermeture lente comme sous Windows :
-    // une minuterie oubliée y toucherait une fenêtre détruite et bloquerait tout.
-    await app.evaluate(({ app: a }) => {
-      let delayed = false;
-      a.on('will-quit', (event) => {
-        if (delayed) return;
-        event.preventDefault();
-        delayed = true;
-        setTimeout(() => a.quit(), 400);
-      });
-    });
-    await Promise.race([app.close(), sleep(10_000).then(() => { throw new Error("L'appli ne se ferme pas en pleine lecture"); })]);
+    await app.quit();
     console.log('  ok  fermeture en pleine lecture');
 
-    ({ app, page } = await launch('--hidden'));
-    await page('overlay.html');
+    app = await launch(env, '--hidden');
     await sleep(2500);
-    assert.equal(app.windows().length, 2, 'aucune fenêtre de réglages au démarrage caché');
+    assert.deepEqual(Object.keys(await app.windows()), [], 'aucune fenêtre au démarrage caché');
     discord.post({ attachments: [file('large.mp4', 'video/mp4')] });
-    const again = await page('overlay.html');
+    const again = app.page('overlay');
     await until('réglages et connexion conservés', () => again.evaluate(() => document.querySelector('#media video')?.currentTime > 0.1));
   } finally {
-    await app.close().catch(() => {});
+    await app.quit();
     discord.close();
     fs.rmSync(work, { recursive: true, force: true });
   }

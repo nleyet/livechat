@@ -67,8 +67,10 @@ function renderDisplay({ settings, displays, display, playing, skipShortcut, app
   for (const radio of document.querySelectorAll('[name="corner"]')) radio.checked = radio.value === settings.corner;
 
   const current = displays.find((d) => d.id === display);
-  $('screen').style.aspectRatio = `${current.width} / ${current.height}`;
-  drawGhost(settings, current);
+  if (current) {
+    $('screen').style.aspectRatio = `${current.width} / ${current.height}`;
+    drawGhost(settings, current);
+  }
 
   $('display-field').hidden = displays.length < 2;
   fillSelect($('display'), displays, display);
@@ -139,7 +141,7 @@ for (const input of document.querySelectorAll('[data-setting]')) {
 for (const radio of document.querySelectorAll('[name="corner"]')) {
   radio.addEventListener('change', () => livechat.update({ corner: radio.value }));
 }
-$('display').addEventListener('change', (e) => livechat.update({ displayId: Number(e.target.value) }));
+$('display').addEventListener('change', (e) => livechat.update({ display: e.target.value }));
 $('max-video').addEventListener('change', (e) => livechat.update({ maxVideoSeconds: Number(e.target.value) }));
 $('guild').addEventListener('change', (e) => livechat.update({ guildId: e.target.value, channelId: null }));
 $('channel').addEventListener('change', (e) => livechat.update({ channelId: e.target.value }));
@@ -169,5 +171,5 @@ $('copy-invite').addEventListener('click', async () => {
   }, 2500);
 });
 
-livechat.onState(render);
+livechat.on('state', render);
 livechat.state().then(render);
