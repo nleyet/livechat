@@ -2,6 +2,7 @@
 
 mod config;
 mod core;
+mod crowd;
 mod discord;
 mod links;
 mod media;
@@ -85,8 +86,12 @@ fn main() {
         })
         .build();
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| core::send(app, Message::OpenSettings)))
+    let mut builder = tauri::Builder::default();
+    // Les tests ouvrent deux applis à la fois.
+    if cfg!(not(feature = "test-port")) || std::env::var_os("LIVECHAT_TEST_PORT").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| core::send(app, Message::OpenSettings)));
+    }
+    builder
         .plugin(shortcut)
         .manage(sender.clone())
         .invoke_handler(tauri::generate_handler![action])
@@ -109,6 +114,7 @@ fn main() {
             RunEvent::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
                 core::send(app, Message::DisplaysChanged);
             }
+            RunEvent::Exit => tauri::async_runtime::block_on(crowd::leave()),
             _ => {}
         });
 }

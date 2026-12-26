@@ -11,14 +11,19 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::{
-    sync::mpsc,
+    sync::{mpsc, watch},
+    task::JoinSet,
     time::{Instant, interval_at, sleep, timeout},
 };
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
-use crate::media::{self, Found};
+use crate::{
+    crowd,
+    media::{self, Found},
+};
 
 const API: &str = "https://discord.com/api";
+pub const USER_AGENT: &str = concat!("DiscordBot (https://github.com/nleyet/livechat, ", env!("CARGO_PKG_VERSION"), ")");
 const RETRY: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Un aperçu de lien arrive dans les secondes qui suivent le message. Au-delà,
@@ -72,6 +77,8 @@ pub struct State {
     pub bot_name: Option<String>,
     pub application_id: Option<String>,
     pub guilds: Vec<GuildInfo>,
+    /// Applis ouvertes avec ce bot, une fois comptées.
+    pub people: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -85,9 +92,10 @@ pub struct Bot(tauri::async_runtime::JoinHandle<()>);
 
 impl Bot {
     /// `api` : adresse de Discord, remplacée pendant les tests.
-    pub fn connect(token: String, api: Option<String>, events: mpsc::UnboundedSender<Event>) -> Self {
+    pub fn connect(token: String, instance: String, api: Option<String>, events: mpsc::UnboundedSender<Event>) -> Self {
         let connection = Connection {
             token,
+            instance,
             api: api.unwrap_or_else(|| API.into()),
             events,
             state: State { status: Status::Connecting, ..State::default() },
@@ -96,6 +104,8 @@ impl Bot {
             user_id: String::new(),
             guilds: HashMap::new(),
             expected: HashSet::new(),
+            people: watch::Sender::default(),
+            crowd: JoinSet::new(),
         };
         Self(tauri::async_runtime::spawn(connection.run()))
     }
@@ -240,6 +250,10 @@ struct Connection {
     guilds: HashMap<String, Guild>,
     /// Serveurs annoncés dont la description n'est pas encore arrivée.
     expected: HashSet<String>,
+    instance: String,
+    people: watch::Sender<Option<usize>>,
+    /// Compte les applis ouvertes ; s'arrête avec la connexion.
+    crowd: JoinSet<()>,
 }
 
 impl Connection {
@@ -281,7 +295,7 @@ impl Connection {
         let request = client
             .get(format!("{}/v10/gateway/bot", self.api))
             .header("authorization", format!("Bot {}", self.token))
-            .header("user-agent", concat!("DiscordBot (https://github.com/nleyet/livechat, ", env!("CARGO_PKG_VERSION"), ")"));
+            .header("user-agent", USER_AGENT);
         // Une clé avec des caractères interdits dans un en-tête est forcément fausse.
         let request = request.build().map_err(|_| End::Fatal(BAD_TOKEN))?;
         let response = client.execute(request).await.map_err(|_| End::Unreachable)?;
@@ -314,6 +328,8 @@ impl Connection {
         // Discord en annonce parfois qui sont en panne.
         let guilds_deadline = sleep(Duration::from_secs(3600));
         tokio::pin!(guilds_deadline);
+        let mut people = self.people.subscribe();
+        let mut accepted = false;
 
         loop {
             let message = tokio::select! {
@@ -331,6 +347,15 @@ impl Connection {
                 () = &mut guilds_deadline, if !self.expected.is_empty() => {
                     self.expected.clear();
                     self.set_status(Status::Ready, None);
+                    continue;
+                }
+                Ok(()) = people.changed() => {
+                    self.state.people = *people.borrow_and_update();
+                    self.publish();
+                    // Discord coupe si on lui parle avant READY, qui enverra alors le statut.
+                    if accepted && socket.send(self.presence()).await.is_err() {
+                        return End::Reconnect;
+                    }
                     continue;
                 }
                 message = socket.next() => message,
@@ -362,6 +387,13 @@ impl Connection {
                         guilds_deadline.as_mut().reset(Instant::now() + Duration::from_secs(10));
                     }
                     self.dispatch(name, data);
+                    if matches!(name, "READY" | "RESUMED") {
+                        accepted = true;
+                        self.count_people();
+                        if self.state.people.is_some() && socket.send(self.presence()).await.is_err() {
+                            return End::Reconnect;
+                        }
+                    }
                 }
                 Some(1) => {
                     let beat = json!({ "op": 1, "d": self.sequence });
@@ -399,6 +431,20 @@ impl Connection {
                 "properties": { "os": std::env::consts::OS, "browser": "livechat", "device": "livechat" },
             } }),
         }
+    }
+
+    fn count_people(&mut self) {
+        let Some(application_id) = self.state.application_id.clone().filter(|_| self.crowd.is_empty()) else { return };
+        let (api, token, instance) = (self.api.clone(), self.token.clone(), self.instance.clone());
+        self.crowd.spawn(crowd::watch(crowd::Access { api, token, application_id, instance }, self.people.clone()));
+    }
+
+    /// Statut du bot dans la liste des membres. Toutes les applis donnent le même.
+    fn presence(&self) -> Message {
+        let text = crowd::describe(self.state.people.unwrap_or(1));
+        let activity = json!({ "name": "Custom Status", "type": 4, "state": text });
+        let presence = json!({ "op": 3, "d": { "since": null, "activities": [activity], "status": "online", "afk": false } });
+        Message::text(presence.to_string())
     }
 
     fn dispatch(&mut self, name: &str, data: &Value) {
