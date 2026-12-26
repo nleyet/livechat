@@ -1,11 +1,29 @@
 name: Sonde
 on: push
+permissions: { contents: read, actions: read }
 jobs:
   tiktok:
     runs-on: ubuntu-latest
     steps:
       - shell: bash
         run: |
-          for id in 6718335390845095173 6742501081818877190 6748451240264420610 7065799023130643713 7059698374567611694 7139980461132074283; do
-            curl -sL -m 15 -A "Mozilla/5.0 Chrome/143.0.0.0" -o a -w "SONDE $id %{http_code} %{size_download} %{content_type}\n" "https://offload.tnktok.com/generate/video/$id"
-          done
+          for id in 6718335390845095173 6742501081818877190 7059698374567611694; do for r in "bytes=0-" "bytes=0-999999" ""; do
+            curl -sL -m 15 -A "Mozilla/5.0 Chrome/143.0.0.0" -H "Range: $r" -D h -o a -w "SONDE $id [$r] %{http_code} %{size_download}\n" "https://offload.tnktok.com/generate/video/$id"; grep -i content-range h | sed 's/^/SONDE /'
+          done; done
+  reglages:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: gh run download 51954174898 -n windows -D dist
+      - shell: pwsh
+        run: |
+          Start-Process (Get-Item dist/*.exe).FullName -ArgumentList '/S' -Wait
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333'
+          Start-Process "$env:LOCALAPPDATA/LiveChat/LiveChat.exe"
+          Start-Sleep 12
+          Get-Process LiveChat | ForEach-Object { "SONDE titre [$($_.MainWindowTitle)] $($_.Id)" }
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 2 | ForEach-Object { "SONDE $($_.CommandLine)" }
+          try { "SONDE " + (Invoke-WebRequest http://127.0.0.1:9333/json -TimeoutSec 5).Content } catch { "SONDE port : $_" }
