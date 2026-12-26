@@ -65,6 +65,7 @@ function start(exe, env = {}, ...args) {
 (async () => {
   let version = VERSION;
   const server = http.createServer((req, res) => {
+    console.log(`  demandé : ${req.url}`);
     const file = path.join(next, path.basename(decodeURIComponent(req.url.split('?')[0])));
     if (!fs.existsSync(file)) {
       res.statusCode = 404;
@@ -139,5 +140,9 @@ function start(exe, env = {}, ...args) {
   process.exit(0);
 })().catch((error) => {
   console.error(error);
+  console.error(powershell("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -match 'livechat' -or $_.Name -match '^(LiveChat|Un)' } | ForEach-Object { \"$($_.ProcessId) $($_.ExecutablePath) $($_.CommandLine)\" }"));
+  for (const folder of [path.dirname(OLD), path.dirname(NEW), path.join(LOCAL, 'livechat-updater', 'pending'), DATA]) {
+    console.error(folder, fs.existsSync(folder) ? fs.readdirSync(folder).join(', ') : '(absent)');
+  }
   process.exit(1);
 });
