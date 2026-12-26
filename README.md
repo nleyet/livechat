@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="src/assets/icon.png" alt="" width="88">
+<img src="ui/icon.png" alt="" width="88">
 
 # LiveChat
 
 **Les vidéos, gifs et photos de votre salon Discord, directement sur l'écran de tout le monde.**
 
-[Télécharger pour Windows](https://github.com/nleyet/livechat/releases/latest)
+[Télécharger pour Windows ou Linux](https://github.com/nleyet/livechat/releases/latest)
 
 ## Avertissement
 
@@ -33,6 +33,8 @@ Les médias passent un par un, avec une barre de progression et le nombre de mé
 2. L'appli n'est pas signée. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires » puis « Exécuter quand même ».
 3. Un ami utilise déjà LiveChat ? Collez son code d'invitation, et c'est fini. Sinon, créez votre bot.
 
+**Sous Linux**, prenez `LiveChat-x.y.z.AppImage`, rendez le fichier exécutable et lancez-le. Il y a aussi un `.deb`, qui ne se met pas à jour tout seul. La version Linux est récente et surtout testée automatiquement : dites-moi si quelque chose cloche.
+
 Les mises à jour se téléchargent et s'installent toutes seules, quand rien n'est en cours de lecture. Pour ne pas attendre, il y a un bouton « Rechercher des mises à jour » dans les réglages. Vos réglages sont conservés.
 
 ![Les réglages : coin, taille, volume, durée des photos](docs/reglages.png)
@@ -56,6 +58,7 @@ Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autr
 
 - Fermer la fenêtre laisse l'appli tourner. Pour la quitter : clic droit sur l'icône près de l'horloge.
 - Pour passer un média, survolez-le et cliquez sur « Passer », ou faites `Ctrl + Alt + F10`. Partout ailleurs, les clics traversent la vidéo.
+- Quand rien ne passe, l'appli ferme le moteur qui affiche les vidéos (celui d'Edge, déjà présent dans Windows) et n'utilise presque plus de mémoire.
 - En pause, les médias reçus sont ignorés, pas gardés pour plus tard.
 - Un jeu en plein écran exclusif cache la vidéo. Mettez-le en « fenêtré sans bordure ».
 - Les vidéos YouTube et TikTok s'arrêtent au bout de 10 minutes. Celles dont l'auteur interdit la lecture hors du site sont passées.
@@ -63,37 +66,38 @@ Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autr
 
 ## Vie privée
 
-- LiveChat n'a pas de serveur : chaque appli parle directement à Discord. La clé du bot est chiffrée sur votre PC.
+- LiveChat n'a pas de serveur : chaque appli parle directement à Discord. La clé du bot est chiffrée sous Windows ; sous Linux, elle est dans un fichier que vous seul pouvez lire.
 - Un lien vers un site inconnu n'est jamais ouvert directement : l'appli passe par la copie que Discord en garde.
 - Les liens Twitter, YouTube et TikTok sont chargés depuis ces sites. Quand Twitter refuse de donner un tweet, l'appli le demande à [FxTwitter](https://github.com/FxEmbed/FxEmbed), un service tiers. Les vidéos TikTok viennent de [fxTikTok](https://github.com/okdargy/fxTikTok) et, s'il ne répond pas, du lecteur officiel. Les liens Instagram passent par OGInstagram : si ce service s'arrête, ils ne marcheront plus.
 
 ## Développer
 
-Il faut [Node.js 22](https://nodejs.org) ou plus récent.
+L'appli est en Rust, avec [Tauri](https://tauri.app). Il faut [Rust](https://rustup.rs) et les [outils demandés par Tauri](https://tauri.app/start/prerequisites/). [Node.js 22](https://nodejs.org) ne sert qu'aux tests de bout en bout et à faire l'installeur.
 
 ```sh
 git clone https://github.com/nleyet/livechat.git
 cd livechat
-npm install
-npm start               # lancer l'appli
-npm test                # tests unitaires
-npm run test:e2e        # la vraie appli face à un faux Discord local
-node test/e2e/live.js   # de vrais liens, contre les vrais sites
-npm run dist            # installeur dans dist/ (sous Windows)
+cargo run                              # lancer l'appli
+cargo test                             # tests unitaires
+npx @tauri-apps/cli@2 build            # installeur, dans target/release/bundle/
+
+npm install                            # pour les tests de bout en bout
+cargo build --features test-port       # l'appli, avec une porte pour les tests
+node test/e2e/run.js                   # face à un faux Discord local
+node test/e2e/live.js                  # de vrais liens, contre les vrais sites
 ```
 
 | Fichier | Rôle |
 |---|---|
-| `src/main/main.js` | Fenêtres, icône, actions |
-| `src/main/bot.js` | Connexion à Discord |
-| `src/main/media.js` | Trouve les médias dans un message |
-| `src/main/links.js` | Liens Twitter, YouTube, TikTok et Instagram |
-| `src/main/queue.js` | File de lecture |
-| `src/main/updater.js` | Mises à jour |
-| `src/overlay/` | Ce qui s'affiche par-dessus l'écran |
-| `src/settings/` | Fenêtre de réglages |
+| `src/core.rs` | Reçoit tout ce qui arrive et décide quoi afficher |
+| `src/discord.rs` | Connexion à Discord |
+| `src/media.rs` | Trouve les médias dans un message |
+| `src/links.rs` | Liens Twitter, YouTube, TikTok et Instagram |
+| `src/overlay.rs` | Fenêtre des médias et bouton « Passer » |
+| `src/updater.rs` | Mises à jour |
+| `ui/` | Pages affichées dans les fenêtres |
 
-**Publier une version** : changez `version` dans `package.json` et poussez sur `main`. GitHub Actions teste, construit et publie l'installeur, puis les applis installées se mettent à jour. Dans un fork, changez aussi `build.publish` dans `package.json`.
+**Publier une version** : changez `version` dans `Cargo.toml` et poussez sur `main`. GitHub Actions teste, construit et publie, puis les applis installées se mettent à jour. Dans un fork, changez aussi `FEED` dans `src/updater.rs`.
 
 ## Licence
 
