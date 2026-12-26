@@ -63,6 +63,7 @@ Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autr
 - Un jeu en plein écran exclusif cache la vidéo. Mettez-le en « fenêtré sans bordure ».
 - Les vidéos YouTube et TikTok s'arrêtent au bout de 10 minutes. Celles dont l'auteur interdit la lecture hors du site sont passées.
 - Les stories Instagram et Twitch ne sont pas pris en charge. Un post Instagram à plusieurs images n'affiche que la première.
+- Sous Linux, YouTube peut refuser de lire ses vidéos : son lecteur demande une identification que l'appli ne sait envoyer que sous Windows.
 
 ## Vie privée
 
