@@ -1,6 +1,6 @@
 [package]
 name = "livechat"
-version = "2.1.0"
+version = "2.1.1"
 description = "Affiche sur l'écran les vidéos, gifs et photos postés dans un salon Discord"
 authors = ["lenyet"]
 license = "AGPL-3.0-only"
