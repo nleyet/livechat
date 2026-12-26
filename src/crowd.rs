@@ -22,7 +22,6 @@ use tokio::{
 const PREFIX: &str = "livechat_";
 const EVERY: Duration = Duration::from_secs(90);
 const TIMEOUT: Duration = Duration::from_secs(20);
-/// Quitter ne doit pas se faire attendre si Discord ne répond pas.
 const LEAVE_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Balises abandonnées effacées à chaque tour, au plus.
 const CLEANED: usize = 3;

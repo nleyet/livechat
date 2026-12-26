@@ -46,6 +46,8 @@ pub enum Message {
     SettingsClosed,
     TogglePause,
     Skip,
+    /// L'appli se ferme ; répond quand Discord est prévenu.
+    Quit(oneshot::Sender<()>),
     DisplaysChanged,
     Discord(discord::Event),
     Resolved(Vec<Item>),
@@ -168,6 +170,16 @@ impl Core {
             Message::SettingsClosed => self.install_if_idle(),
             Message::TogglePause => self.apply(json!({ "paused": !self.config.values.paused })),
             Message::Skip => self.skip(),
+            Message::Quit(done) => {
+                let bot = self.bot.take();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(bot) = bot {
+                        bot.close().await;
+                    }
+                    crowd::leave().await;
+                    let _ = done.send(());
+                });
+            }
             Message::DisplaysChanged => {
                 if self.queue.current.is_some() {
                     self.overlay.raise(&self.config.values);
