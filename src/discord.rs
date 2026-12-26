@@ -272,7 +272,7 @@ struct Connection {
 impl Connection {
     async fn run(mut self) {
         self.publish();
-        loop {
+        while !self.stopped() {
             let end = self.listen().await;
             if self.stopped() {
                 return;
