@@ -52,6 +52,9 @@ async function inSettings(script) {
   socket.close();
   return result?.result?.value;
 }
+/** Noms affichés par Windows dans les applications installées. */
+const UNINSTALL = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall';
+const installed = () => powershell(`(Get-ItemProperty '${UNINSTALL}/*' | Where-Object DisplayName -like 'LiveChat*').DisplayName -join ','`);
 const state = () => inSettings('window.livechat.state()');
 
 function start(exe, env = {}, ...args) {
@@ -110,6 +113,8 @@ function start(exe, env = {}, ...args) {
   const autostart = powershell("(Get-Item 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run').Property -join ','");
   assert.ok(autostart.includes('LiveChat') && !autostart.includes('electron'), `démarrage : ${autostart}`);
   console.log("  ok  lancement au démarrage repris");
+  assert.equal(installed(), 'LiveChat', 'une seule fiche dans les applications installées');
+  console.log("  ok  une seule fiche dans les applications installées");
 
   await kill(NEW);
   start(NEW, { LIVECHAT_FEED: feed }, '--hidden');
@@ -132,12 +137,17 @@ function start(exe, env = {}, ...args) {
 
   console.log('De la 2.x à la 2.x, avec le bouton');
   version = '99.0.0';
+  // Fiche fantôme laissée par le passage à la 2.0 ou à la 2.1.
+  powershell(`New-Item '${UNINSTALL}/85a5f250-ea0e-52dc-a592-4114def2e17d' | New-ItemProperty -Name DisplayName -Value 'LiveChat 1.5.1'`);
+  assert.equal(installed().split(',').length, 2);
   const before = pids(NEW);
   await inSettings("document.querySelector('#update-app').click()");
   await until('ancienne copie fermée', () => !pids(NEW).split(',').includes(before), 90_000);
   await until('relancée toute seule', () => pids(NEW) !== '', 90_000);
   await until('réglages rouverts', () =>
     powershell("@(Get-Process LiveChat -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'LiveChat').Count") !== '0', 30_000);
+  assert.equal(installed(), 'LiveChat', 'la fiche fantôme doit partir');
+  console.log('  ok  fiche fantôme effacée');
   await kill(NEW);
   console.log('Tout est bon.');
   process.exit(0);
