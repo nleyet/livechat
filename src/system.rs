@@ -30,12 +30,17 @@ mod windows_only {
         Win32::UI::{
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
             WindowsAndMessaging::{
-                GetSystemMetrics, HWND_TOPMOST, SM_SWAPBUTTON, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-                SetWindowPos,
+                GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, HWND_TOPMOST, SM_SWAPBUTTON, SW_HIDE, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_LAYERED,
+                WS_EX_TRANSPARENT,
             },
         },
         core::{HSTRING, w},
     };
+
+    // Tauri ne sait pas montrer une fenêtre sans lui donner le clavier. Et comme il ne
+    // sait pas que nous l'avons montrée, `hide` ne ferait rien et
+    // `set_ignore_cursor_events` la cacherait : tout passe donc par Windows.
 
     /// Montre la fenêtre sans prendre le clavier au jeu ou à l'appli en cours.
     pub fn show_on_top(window: &WebviewWindow) {
@@ -43,6 +48,14 @@ mod windows_only {
             let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
             unsafe {
                 let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+            }
+        }
+    }
+
+    pub fn hide(window: &WebviewWindow) {
+        if let Ok(hwnd) = window.hwnd() {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
             }
         }
     }
@@ -55,7 +68,14 @@ mod windows_only {
     }
 
     pub fn set_click_through(window: &WebviewWindow, enabled: bool) {
-        let _ = window.set_ignore_cursor_events(enabled);
+        if let Ok(hwnd) = window.hwnd() {
+            let through = (WS_EX_TRANSPARENT | WS_EX_LAYERED).0 as isize;
+            unsafe {
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                let style = if enabled { style | through } else { style & !through };
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+            }
+        }
     }
 
     /// YouTube (erreur 153) et TikTok (erreur 2005) refusent les lecteurs intégrés
@@ -96,6 +116,11 @@ mod windows_only {
 pub fn show_on_top(window: &WebviewWindow) {
     let _ = window.show();
     let _ = window.set_always_on_top(true);
+}
+
+#[cfg(not(windows))]
+pub fn hide(window: &WebviewWindow) {
+    let _ = window.hide();
 }
 
 /// La fonction de Tauri laisse la fenêtre insensible quand on veut la rendre

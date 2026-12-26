@@ -146,7 +146,7 @@ impl Overlay {
         self.card = None;
         self.set_hover(Hover::default());
         if let Some(window) = self.window() {
-            let _ = window.hide();
+            system::hide(&window);
         }
     }
 
