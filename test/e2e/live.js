@@ -12,7 +12,7 @@ const LINKS = {
   'tweet avec vidéo': 'https://twitter.com/captainamerica/status/719944021058060289',
   'tweet avec photo': 'https://x.com/Interior/status/463440424141459456',
   YouTube: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-  TikTok: 'https://www.tiktok.com/@scout2015/video/6718335390845095173',
+  TikTok: 'https://www.tiktok.com/@patroxofficial/video/6742501081818877190',
   'Instagram, Reel': 'https://www.instagram.com/reel/Chunk8-jurw/',
   'Instagram, photo': 'https://www.instagram.com/p/tsxp1hhQTG/',
 };

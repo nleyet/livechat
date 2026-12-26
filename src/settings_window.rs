@@ -24,7 +24,7 @@ pub fn open(app: &AppHandle, sender: &Sender) {
         .min_inner_size(720.0, 560.0)
         .center()
         .background_color(Color(0x1c, 0x20, 0x30, 0xff))
-        .additional_browser_args(crate::system::BROWSER_ARGS)
+        .additional_browser_args(&crate::system::browser_args())
         .initialization_script(crate::BRIDGE)
         .build();
     match built {

@@ -134,6 +134,11 @@ impl Config {
     /// Premier lancement après la version 1.x : garde la clé du bot sous son
     /// nouveau chiffrement, puis efface ce qu'Electron laissait à côté.
     fn leave_electron(&self) {
+        // L'installeur téléchargé par la 1.x, encore ouvert au tout premier lancement.
+        #[cfg(windows)]
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let _ = fs::remove_dir_all(PathBuf::from(local).join("livechat-updater"));
+        }
         let folder = self.file.parent().expect("le fichier de réglages est dans un dossier");
         if !folder.join("Local State").exists() {
             return;
@@ -182,9 +187,11 @@ impl Config {
     }
 }
 
-const ELECTRON_FILES: [&str; 19] = [
-    "blob_storage", "Cache", "Code Cache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "DIPS", "GPUCache",
-    "IndexedDB", "Local State", "Local Storage", "lockfile", "Network", "Partitions", "Preferences", "Session Storage",
+const ELECTRON_FILES: [&str; 28] = [
+    ".updaterId", "blob_storage", "Cache", "Code Cache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache",
+    "declarative_performance_observer.db", "declarative_performance_observer.db-journal", "DevToolsActivePort", "DIPS",
+    "DIPS-wal", "Extension State", "GPUCache", "GPUPersistentCache", "GrShaderCache", "IndexedDB", "Local State",
+    "Local Storage", "lockfile", "Network", "Partitions", "Preferences", "Session Storage", "ShaderCache",
     "Shared Dictionary", "SharedStorage", "WebStorage",
 ];
 

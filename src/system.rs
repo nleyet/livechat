@@ -3,7 +3,14 @@
 use tauri::{AppHandle, PhysicalPosition, WebviewWindow};
 
 /// Les médias démarrent seuls, avec le son.
-pub const BROWSER_ARGS: &str = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion";
+const BROWSER_ARGS: &str = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion";
+
+/// Donner des options à WebView2 lui fait ignorer celles de sa variable
+/// d'environnement, dont le test de mise à jour a besoin : on les remet.
+pub fn browser_args() -> String {
+    let extra = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    format!("{BROWSER_ARGS} {extra}").trim_end().to_owned()
+}
 
 #[cfg(not(feature = "test-port"))]
 pub fn cursor_position(app: &AppHandle) -> Option<PhysicalPosition<f64>> {

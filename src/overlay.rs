@@ -102,7 +102,7 @@ impl Overlay {
             .always_on_top(true)
             .visible_on_all_workspaces(true)
             .background_throttling(BackgroundThrottlingPolicy::Disabled)
-            .additional_browser_args(system::BROWSER_ARGS)
+            .additional_browser_args(&system::browser_args())
             .initialization_script(crate::BRIDGE)
             .initialization_script_for_all_frames(include_str!("../ui/player.js"))
             .build();
