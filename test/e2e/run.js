@@ -55,6 +55,9 @@ async function main() {
     '/links/tiktok/player/v1/6718335390845095173': embed(`
       addEventListener('message', (e) => { calls.push(e.data.type);
         if (e.data.type === 'unMute') calls.push('volume:' + v.volume); });
+      const banner = document.body.appendChild(document.createElement('div'));
+      banner.style.cssText = 'position:fixed;inset:0;background:red';
+      setInterval(() => { const [x, y] = [innerWidth / 2, innerHeight / 2]; if (document.elementFromPoint(x, y) === v) calls.push('visible'); }, 100);
       onload = () => { say({ type: 'onPlayerReady', 'x-tiktok-player': true });
         setTimeout(() => { v.play(); say({ type: 'onStateChange', value: 1, 'x-tiktok-player': true }); }, 300); };`),
   };
@@ -207,6 +210,7 @@ async function main() {
     await until('YouTube : fini tout seul', async () => !(await visible()));
     discord.post({ content: 'https://www.tiktok.com/@bob/video/6718335390845095173' });
     await until('TikTok, lecteur de secours : volume réglé avant le son', async () => (await calls()).includes('volume:0.35'));
+    await until('TikTok, lecteur de secours : demande de cookies masquée', async () => (await calls()).includes('visible'));
     await shot(overlay, '8-tiktok');
     await settings.click('#skip');
 
@@ -256,15 +260,26 @@ async function main() {
     const [inner, outer] = [await skipBounds(), await rect('#card')];
     assert.ok(inner.left > outer.left && inner.right < outer.right && inner.top > outer.top && inner.bottom < outer.bottom, `bouton hors de la carte : ${JSON.stringify([inner, outer])}`);
     await shot(button, '11-bouton');
-    await overlay.evaluate(() => { document.querySelector('#media video').loop = true; });
-    if (process.platform === 'win32') {
+    const clickSkip = async () => {
+      if (process.platform !== 'win32') return button.click('#skip');
       realClick(await app.evaluate(({ BrowserWindow, screen }) => {
         const { x, y, width, height } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('skip.html')).getBounds();
         return screen.dipToScreenPoint({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) });
       }));
-      console.log('  ok  clic avec la vraie souris');
-    } else await button.click('#skip');
-    await until('média suivant', async () => (await video())?.src.endsWith('large.mp4'));
+    };
+    // Plusieurs fois de suite, dans la file puis après une fenêtre cachée.
+    for (let turn = 1; turn <= 3; turn++) {
+      if (turn > 1) discord.post({ attachments: [file('tall.mp4', 'video/mp4'), file('large.mp4', 'video/mp4')] });
+      for (const name of ['tall.mp4', 'large.mp4']) {
+        await until(`${name} affichée, avec le bouton`, async () => (await video())?.src.endsWith(name) && (await video()).time > 0.1 && Boolean(await skipBounds()));
+        // En boucle : seul le clic peut faire passer à la suite.
+        await overlay.evaluate(() => { document.querySelector('#media video').loop = true; });
+        await clickSkip();
+        await until(`clic ${turn} sur Passer`, async () => !(await video())?.src.endsWith(name));
+      }
+    }
+    discord.post({ attachments: [file('large.mp4', 'video/mp4')] });
+    await until('bouton de retour', skipBounds);
     await cursor(away);
     await until('souris partie : bouton caché', async () => !(await skipBounds()));
     await until('fini', async () => !(await visible()));

@@ -226,7 +226,11 @@ function identifyToPlayers(session) {
   });
 }
 
-/** Le lecteur TikTok n'offre pas de réglage du volume : on l'applique dans sa page. */
+/**
+ * Le lecteur TikTok n'offre pas de réglage du volume : on l'applique dans sa
+ * page. On n'y garde aussi que la vidéo, car en Europe une demande de cookies
+ * la recouvre. Elle est masquée sans réponse : rien n'est accepté.
+ */
 async function setEmbedVolume() {
   const frames = overlay.webContents.mainFrame.frames.filter((f) => f.url.startsWith(`${linkHosts.tiktok}/player/`));
   const script = `(() => {
@@ -236,8 +240,20 @@ async function setEmbedVolume() {
         if (media.volume !== window.livechatVolume) media.volume = window.livechatVolume;
       }
     };
+    const keepOnlyVideo = () => {
+      const video = document.querySelector('video');
+      for (const banner of document.querySelectorAll('tiktok-cookie-banner')) banner.style.setProperty('display', 'none', 'important');
+      for (let kept = video; kept && kept !== document.body; kept = kept.parentElement) {
+        kept.style.removeProperty('display');
+        for (const other of kept.parentElement.children) {
+          if (other !== kept) other.style.setProperty('display', 'none', 'important');
+        }
+      }
+    };
     if (!window.livechatReady) {
       window.livechatReady = true;
+      setInterval(keepOnlyVideo, 200);
+      keepOnlyVideo();
       for (const event of ['loadedmetadata', 'play', 'volumechange']) document.addEventListener(event, apply, true);
     }
     apply();
