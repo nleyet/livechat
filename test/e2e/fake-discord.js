@@ -16,6 +16,34 @@ async function startFakeDiscord(files) {
   let closeWith = null;
   let sequence = 0;
   let messages = 0;
+  const presences = []; // le dernier statut de chaque connexion ouverte
+  // Emojis d'application, où les applis se comptent. `refuse` imite une limite de débit.
+  const emojis = { items: [], requests: [], refuse: false };
+
+  function answerEmojis(req, res, body) {
+    const id = req.url.split('/emojis/')[1];
+    emojis.requests.push({ method: req.method, at: Date.now() });
+    if (emojis.refuse) {
+      res.writeHead(429, { 'retry-after': '3' });
+      return res.end('{"message":"You are being rate limited.","retry_after":3,"global":false}');
+    }
+    if (req.method === 'GET') return res.end(JSON.stringify({ items: emojis.items }));
+    if (req.method === 'POST') {
+      const { name, image } = JSON.parse(body);
+      if (!/^\w{2,32}$/.test(name) || !image.startsWith('data:image/png;base64,')) return res.writeHead(400).end('{}');
+      const emoji = { id: String(400000000000000000n + BigInt(emojis.requests.length)), name };
+      emojis.items.push(emoji);
+      return res.writeHead(201).end(JSON.stringify(emoji));
+    }
+    const emoji = emojis.items.find((e) => e.id === id);
+    if (!emoji) return res.writeHead(404).end('{}');
+    if (req.method === 'DELETE') {
+      emojis.items.splice(emojis.items.indexOf(emoji), 1);
+      return res.writeHead(204).end();
+    }
+    emoji.name = JSON.parse(body).name;
+    return res.end(JSON.stringify(emoji));
+  }
 
   const server = http.createServer((req, res) => {
     const file = files[req.url.split('?')[0]];
@@ -36,6 +64,11 @@ async function startFakeDiscord(files) {
         session_start_limit: { total: 1000, remaining: 999, reset_after: 0, max_concurrency: 1 },
       }));
     }
+    if (req.url.startsWith(`/api/v10/applications/${BOT.id}/emojis`)) {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      return req.on('end', () => answerEmojis(req, res, body));
+    }
     res.statusCode = 404;
     res.end('{"message":"404","code":0}');
   });
@@ -55,10 +88,14 @@ async function startFakeDiscord(files) {
       });
     };
     const dispatch = (t, d) => send({ op: 0, t, s: ++sequence, d });
+    const presence = { text: null };
+    presences.push(presence);
+    socket.on('close', () => presences.splice(presences.indexOf(presence), 1));
     send({ op: 10, d: { heartbeat_interval: 40_000 } });
     socket.on('message', (raw) => {
       const { op, d } = JSON.parse(raw);
       if (op === 1) send({ op: 11 });
+      if (op === 3) presence.text = d.activities[0].state;
       if (op === 6 || op === 2) {
         socketSend = dispatch;
         closeWith = (code) => socket.close(code);
@@ -71,13 +108,14 @@ async function startFakeDiscord(files) {
         resume_gateway_url: `ws://127.0.0.1:${server.address().port}`, application: { id: BOT.id, flags: 0 }, shard: [0, 1],
       });
       const channel = (id, name, position) => ({ id, type: 0, name, position, permission_overwrites: [], parent_id: null });
-      dispatch('GUILD_CREATE', {
+      // Comme le vrai Discord : la description des serveurs arrive un peu après.
+      setTimeout(() => dispatch('GUILD_CREATE', {
         id: GUILD, name: 'La bande', owner_id: USER.id, member_count: 2, large: false, unavailable: false,
         roles: [{ id: GUILD, name: '@everyone', permissions: '66560', position: 0, color: 0, hoist: false, managed: false, mentionable: false }],
         emojis: [], features: [], stickers: [], voice_states: [], presences: [], threads: [], stage_instances: [], guild_scheduled_events: [],
         channels: [channel(OTHER, 'général', 0), channel(CHANNEL, 'livechat', 1)],
         members: [{ user: BOT, roles: [], joined_at: '2026-01-01T00:00:00Z', deaf: false, mute: false }],
-      });
+      }), 300);
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -95,7 +133,7 @@ async function startFakeDiscord(files) {
     });
     return messageId;
   }
-  return { api: `${origin}/api`, origin, post, close: () => server.close(), drop: (code) => closeWith(code), GUILD, CHANNEL, OTHER };
+  return { api: `${origin}/api`, origin, post, emojis, statuses: () => presences.map((p) => p.text), close: () => server.close(), drop: (code) => closeWith(code), GUILD, CHANNEL, OTHER };
 }
 
 module.exports = { startFakeDiscord };

@@ -128,6 +128,11 @@ async function launch(env, ...args) {
     ask,
     page: (window) => new Page(ask, window),
     windows: () => ask({ do: 'windows' }),
+    /** Arrêt brutal, comme un plantage. */
+    async crash() {
+      child.kill('SIGKILL');
+      await exited;
+    },
     async quit() {
       if (child.exitCode !== null) return;
       await ask({ do: 'quit' }).catch(() => {});

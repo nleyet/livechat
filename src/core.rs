@@ -15,6 +15,7 @@ use tokio::{
 
 use crate::{
     config::{self, Config, Invite, Settings},
+    crowd,
     discord::{self, Bot, Status},
     links::{Hosts, Resolver},
     media::{Found, Item, Kind},
@@ -315,6 +316,7 @@ impl Core {
                 self.show_current();
                 self.apply(json!({ "guest": false, "guildId": null, "channelId": null }));
                 self.connect();
+                tauri::async_runtime::spawn(crowd::leave());
             }
             "retry" => self.connect(),
             "updateApp" => {
@@ -356,7 +358,7 @@ impl Core {
     /// Réglages venant de l'interface : un invité ne choisit pas le salon.
     fn update_from_user(&mut self, mut patch: Value) {
         let Some(fields) = patch.as_object_mut() else { return };
-        for key in ["guest", "triedUpdate", "reopenSettings"] {
+        for key in ["guest", "triedUpdate", "reopenSettings", "instance"] {
             fields.remove(key);
         }
         if self.config.values.guest {
@@ -412,9 +414,12 @@ impl Core {
     fn connect(&mut self) {
         self.bot = None; // coupe l'ancienne avant d'ouvrir la nouvelle
         self.bot_state = discord::State::default();
-        if let Some(token) = self.config.token() {
+        if self.config.values.instance.is_none() {
+            self.config.update(&json!({ "instance": crowd::new_instance() }));
+        }
+        if let (Some(token), Some(instance)) = (self.config.token(), self.config.values.instance.clone()) {
             self.bot_state.status = Status::Connecting;
-            self.bot = Some(Bot::connect(token.into(), self.discord_api.clone(), self.discord_events.clone()));
+            self.bot = Some(Bot::connect(token.into(), instance, self.discord_api.clone(), self.discord_events.clone()));
         }
         self.publish();
     }

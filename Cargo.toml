@@ -1,6 +1,6 @@
 [package]
 name = "livechat"
-version = "2.0.0"
+version = "2.1.0"
 description = "Affiche sur l'écran les vidéos, gifs et photos postés dans un salon Discord"
 authors = ["lenyet"]
 license = "AGPL-3.0-only"
@@ -19,6 +19,7 @@ arboard = { version = "3", default-features = false }
 auto-launch = "0.5"
 base64 = "0.22"
 futures-util = "0.3"
+httpdate = "1"
 open = "5"
 rand = "0.9"
 regex = "1"

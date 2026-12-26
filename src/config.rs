@@ -44,6 +44,8 @@ pub struct Settings {
     pub paused: bool,
     pub tried_update: Option<String>,
     pub reopen_settings: bool,
+    /// Tiré au hasard, pour compter les applis ouvertes. Rien de personnel.
+    pub instance: Option<String>,
 }
 
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             paused: false,
             tried_update: None,
             reopen_settings: false,
+            instance: None,
         }
     }
 }
@@ -79,6 +82,10 @@ fn set<T: DeserializeOwned>(target: &mut T, value: &Value, valid: impl Fn(&T) ->
 
 fn is_snowflake(id: &str) -> bool {
     (5..=25).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_instance(id: &str) -> bool {
+    id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 impl Settings {
@@ -104,6 +111,7 @@ impl Settings {
                 "paused" => set(&mut self.paused, value, |_| true),
                 "triedUpdate" => set(&mut self.tried_update, value, short),
                 "reopenSettings" => set(&mut self.reopen_settings, value, |_| true),
+                "instance" => set(&mut self.instance, value, |v| v.as_deref().is_none_or(is_instance)),
                 _ => {}
             }
         }

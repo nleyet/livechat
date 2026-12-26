@@ -109,6 +109,10 @@ function renderConnection({ settings, hasToken, bot }, guild, channel) {
     ? `Tu écoutes #${channel.name} sur ${guild.name}. Seule la personne qui a créé le bot peut changer de salon ou inviter des gens.`
     : "Le salon de ton code n'existe plus, ou le bot n'y a plus accès. Demande un nouveau code, puis déconnecte-toi pour le coller.";
   $('bot-name').textContent = bot.botName ? `Connecté avec ${bot.botName}` : 'Connexion à Discord';
+  $('people').hidden = !(ready && bot.people);
+  $('people').textContent = bot.people > 1
+    ? `${bot.people} personnes ont LiveChat ouvert en ce moment, toi compris.`
+    : 'Tu es la seule personne à avoir LiveChat ouvert en ce moment.';
   $('problem').textContent = bot.problem ?? '';
   $('no-guild').hidden = guest || !(ready && bot.guilds.length === 0);
   $('add-server').disabled = !ready;
