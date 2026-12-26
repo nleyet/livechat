@@ -2,15 +2,10 @@ name: Sonde
 on: push
 jobs:
   tiktok:
-    strategy: { matrix: { os: [windows-latest, ubuntu-latest] } }
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - shell: bash
         run: |
-          V=https://offload.tnktok.com/generate/video/6718335390845095173
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
-          for i in 1 2 3; do
-            curl -sL -m 15 -A "$UA" -H 'Range: bytes=0-' -o a -w "SONDE sans %{http_code} %{size_download} %{content_type} %{url_effective}\n" "$V" | cut -c1-150
-            curl -sL -m 15 -A "$UA" -H 'Range: bytes=0-' -e http://tauri.localhost/ -o a -w "SONDE avec %{http_code} %{size_download} %{content_type}\n" "$V"
-            curl -s -m 15 -A "$UA" -D - -o /dev/null "$V" | head -12 | cut -c1-120
+          for id in 6718335390845095173 6742501081818877190 6748451240264420610 7065799023130643713 7059698374567611694 7139980461132074283; do
+            curl -sL -m 15 -A "Mozilla/5.0 Chrome/143.0.0.0" -o a -w "SONDE $id %{http_code} %{size_download} %{content_type}\n" "https://offload.tnktok.com/generate/video/$id"
           done
