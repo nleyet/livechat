@@ -17,7 +17,7 @@ mod test_port;
 mod tray;
 mod updater;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use serde_json::Value;
 use tauri::{Manager, RunEvent, State, WindowEvent};
@@ -28,6 +28,8 @@ use crate::core::{Core, Message, Options, SKIP_SHORTCUT, Sender};
 
 /// Donne `window.livechat` aux pages.
 pub const BRIDGE: &str = include_str!("../ui/bridge.js");
+
+const QUIT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Appel d'une page vers l'appli.
 #[tauri::command]
@@ -114,7 +116,12 @@ fn main() {
             RunEvent::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
                 core::send(app, Message::DisplaysChanged);
             }
-            RunEvent::Exit => tauri::async_runtime::block_on(crowd::leave()),
+            RunEvent::Exit => {
+                let (done, finished) = oneshot::channel();
+                core::send(app, Message::Quit(done));
+                // Quitter ne doit pas se faire attendre si Discord ne répond pas.
+                let _ = tauri::async_runtime::block_on(async { tokio::time::timeout(QUIT_TIMEOUT, finished).await });
+            }
             _ => {}
         });
 }

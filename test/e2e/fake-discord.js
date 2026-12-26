@@ -16,7 +16,9 @@ async function startFakeDiscord(files) {
   let closeWith = null;
   let sequence = 0;
   let messages = 0;
-  const presences = []; // le dernier statut de chaque connexion ouverte
+  // Le dernier statut de chaque session. Comme le vrai Discord, garde celles qui
+  // ont coupé sans dire au revoir (code 1000).
+  const presences = [];
   // Emojis d'application, où les applis se comptent. `refuse` imite une limite de débit.
   const emojis = { items: [], requests: [], refuse: false };
 
@@ -90,7 +92,7 @@ async function startFakeDiscord(files) {
     const dispatch = (t, d) => send({ op: 0, t, s: ++sequence, d });
     const presence = { text: null };
     presences.push(presence);
-    socket.on('close', () => presences.splice(presences.indexOf(presence), 1));
+    socket.on('close', (code) => code === 1000 && presences.splice(presences.indexOf(presence), 1));
     send({ op: 10, d: { heartbeat_interval: 40_000 } });
     socket.on('message', (raw) => {
       const { op, d } = JSON.parse(raw);

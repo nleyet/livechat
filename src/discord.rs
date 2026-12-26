@@ -15,7 +15,13 @@ use tokio::{
     task::JoinSet,
     time::{Instant, interval_at, sleep, timeout},
 };
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{
+        Message,
+        protocol::{CloseFrame, frame::coding::CloseCode},
+    },
+};
 
 use crate::{
     crowd,
@@ -87,14 +93,19 @@ pub enum Event {
     Media { channel_id: String, found: Vec<Found> },
 }
 
-/// Tâche de connexion ; elle s'arrête quand on la lâche.
-pub struct Bot(tauri::async_runtime::JoinHandle<()>);
+/// Tâche de connexion ; elle dit au revoir à Discord et s'arrête quand on la lâche.
+pub struct Bot {
+    task: tauri::async_runtime::JoinHandle<()>,
+    alive: watch::Sender<()>,
+}
 
 impl Bot {
     /// `api` : adresse de Discord, remplacée pendant les tests.
     pub fn connect(token: String, instance: String, api: Option<String>, events: mpsc::UnboundedSender<Event>) -> Self {
+        let (alive, stop) = watch::channel(());
         let connection = Connection {
             token,
+            stop,
             instance,
             api: api.unwrap_or_else(|| API.into()),
             events,
@@ -107,13 +118,13 @@ impl Bot {
             people: watch::Sender::default(),
             crowd: JoinSet::new(),
         };
-        Self(tauri::async_runtime::spawn(connection.run()))
+        Self { task: tauri::async_runtime::spawn(connection.run()), alive }
     }
-}
 
-impl Drop for Bot {
-    fn drop(&mut self) {
-        self.0.abort();
+    /// Attend que Discord soit prévenu, avant de quitter.
+    pub async fn close(self) {
+        drop(self.alive);
+        let _ = self.task.await;
     }
 }
 
@@ -241,6 +252,8 @@ struct Session {
 
 struct Connection {
     token: String,
+    /// Échoue dès que le `Bot` est lâché.
+    stop: watch::Receiver<()>,
     api: String,
     events: mpsc::UnboundedSender<Event>,
     state: State,
@@ -260,20 +273,32 @@ impl Connection {
     async fn run(mut self) {
         self.publish();
         loop {
-            match self.listen().await {
+            let end = self.listen().await;
+            if self.stopped() {
+                return;
+            }
+            match end {
                 End::Reconnect => {
                     self.set_status(Status::Connecting, None);
                     // Discord demande d'étaler les reconnexions.
-                    sleep(Duration::from_millis(1000 + rand::random_range(0..2000))).await;
+                    self.pause(Duration::from_millis(1000 + rand::random_range(0..2000))).await;
                 }
                 End::Unreachable => {
                     // Typiquement : le PC vient de démarrer et n'a pas encore de réseau.
                     self.set_status(Status::Connecting, Some(UNREACHABLE));
-                    sleep(RETRY).await;
+                    self.pause(RETRY).await;
                 }
                 End::Fatal(problem) => return self.set_status(Status::Error, Some(problem)),
             }
         }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.has_changed().is_err()
+    }
+
+    async fn pause(&mut self, duration: Duration) {
+        let _ = timeout(duration, self.stop.changed()).await;
     }
 
     fn set_status(&mut self, status: Status, problem: Option<&'static str>) {
@@ -286,7 +311,9 @@ impl Connection {
         let mut guilds: Vec<_> = self.guilds.iter().map(|(id, guild)| guild.describe(id, &self.user_id)).collect();
         guilds.sort_by_key(|g| (g.name.to_lowercase(), g.id.clone()));
         self.state.guilds = if self.state.status == Status::Ready { guilds } else { Vec::new() };
-        let _ = self.events.send(Event::State(self.state.clone()));
+        if !self.stopped() {
+            let _ = self.events.send(Event::State(self.state.clone()));
+        }
     }
 
     /// Adresse de connexion, qui sert aussi à vérifier la clé.
@@ -333,6 +360,14 @@ impl Connection {
 
         loop {
             let message = tokio::select! {
+                _ = self.stop.changed() => {
+                    self.crowd.abort_all();
+                    // Sans ce code, Discord garderait le bot en ligne, avec son ancien
+                    // statut, pendant plusieurs minutes.
+                    let bye = CloseFrame { code: CloseCode::Normal, reason: "".into() };
+                    let _ = timeout(Duration::from_secs(1), socket.close(Some(bye))).await;
+                    return End::Reconnect;
+                }
                 _ = heartbeat.tick() => {
                     if !greeted || !acknowledged {
                         return End::Reconnect;
