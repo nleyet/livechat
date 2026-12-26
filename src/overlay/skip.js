@@ -1,4 +1,5 @@
 'use strict';
 
-// Dès l'appui : un clic qui glisse un peu compte aussi.
-document.getElementById('skip').addEventListener('pointerdown', () => livechat.skip());
+// Au relâchement : cacher la fenêtre pendant l'appui lui ferait croire que le
+// bouton de la souris reste enfoncé, et elle ignorerait les clics suivants.
+document.getElementById('skip').addEventListener('click', () => livechat.skip());
