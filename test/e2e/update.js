@@ -63,7 +63,7 @@ function start(exe, env = {}, ...args) {
 }
 
 (async () => {
-  let version = VERSION;
+  let version = '1.0.0'; // rien de neuf pour l'instant
   const server = http.createServer((req, res) => {
     console.log(`  demandé : ${req.url}`);
     const file = path.join(next, path.basename(decodeURIComponent(req.url.split('?')[0])));
@@ -82,6 +82,8 @@ function start(exe, env = {}, ...args) {
   execFileSync(oldInstaller, ['/S']);
   await until('ancienne version installée', () => fs.existsSync(OLD), 60_000);
   await kill(OLD);
+  // Sans quoi elle irait tout de suite chercher la vraie dernière version sur GitHub.
+  fs.writeFileSync(path.join(path.dirname(OLD), 'resources', 'app-update.yml'), `provider: generic\nurl: ${feed}\nupdaterCacheDirName: livechat-updater\n`);
   start(OLD);
   await until('ancienne version ouverte', state, 30_000);
   await inSettings(`(async () => {
@@ -94,7 +96,7 @@ function start(exe, env = {}, ...args) {
   await sleep(12_000);
   console.log(`  mémoire de l'ancienne version en fond : ${memory(OLD)}`);
   await kill(OLD);
-  fs.writeFileSync(path.join(path.dirname(OLD), 'resources', 'app-update.yml'), `provider: generic\nurl: ${feed}\nupdaterCacheDirName: livechat-updater\n`);
+  version = VERSION;
   start(OLD, {}, '--hidden');
   await until('nouvelle version installée', () => fs.existsSync(NEW), 120_000);
   await until('nouvelle version lancée toute seule', () => pids(NEW) !== '', 60_000);
