@@ -99,6 +99,8 @@ pub struct Core {
     pause_pressed: Option<Instant>,
     /// Code du média à l'écran, pour dire aux autres applis qu'on le regarde.
     watching: watch::Sender<Option<String>>,
+    /// Salon écouté, dont la connexion a besoin pour trier les messages privés.
+    listening: watch::Sender<Option<String>>,
     viewers: Option<Viewers>,
     idle_since: Option<Instant>,
     updater: Updater,
@@ -127,6 +129,7 @@ impl Core {
             shortcuts: Shortcuts::new(app.clone()),
             pause_pressed: None,
             watching: watch::Sender::default(),
+            listening: watch::Sender::default(),
             viewers: None,
             idle_since: None,
             app,
@@ -256,7 +259,12 @@ impl Core {
 
     /* ---------- Réception et lecture ---------- */
 
+    /// `found` : les médias d'un seul message, dont un seul sera joué.
     fn receive(&mut self, found: Vec<Found>) {
+        // Un aperçu de lien ajouté après coup ne fait pas un deuxième média.
+        if found.first().is_some_and(|f| self.queue.has_media_from(&f.item.message_id)) {
+            return;
+        }
         let show_text = self.config.values.show_text;
         let fresh: Vec<Found> = found.into_iter().filter(|f| self.queue.remember(&f.key)).collect();
         // Le texte se décide ici, les liens et les délais dans `resolve_links`.
@@ -525,6 +533,7 @@ impl Core {
                 token.into(),
                 instance,
                 self.watching.subscribe(),
+                self.listening.subscribe(),
                 self.discord_api.clone(),
                 self.discord_events.clone(),
             ));
@@ -563,6 +572,7 @@ impl Core {
     }
 
     fn publish(&self) {
+        self.listening.send_replace(self.config.values.channel_id.clone());
         settings_window::send(&self.app, &self.describe());
         tray::refresh(&self.app, self.config.values.paused, self.queue.current.is_some(), self.bot_state.status);
     }
@@ -597,24 +607,26 @@ impl Item {
 async fn resolve_links(resolver: Resolver, mut received: mpsc::UnboundedReceiver<Vec<Found>>, sender: Sender) {
     let resolver = Arc::new(resolver);
     while let Some(found) = received.recv().await {
-        let mut items = Vec::new();
+        let mut played = None;
+        let mut text = None;
         for Found { item, link, may_embed, .. } in found {
-            match link {
-                None => {
-                    if may_embed {
-                        sleep(EMBED_WAIT).await;
-                    }
-                    items.push(item);
+            let Some(link) = link else {
+                if may_embed {
+                    sleep(EMBED_WAIT).await;
                 }
-                Some(link) => {
-                    let media = resolver.resolve(&link, &item).await;
-                    if media.is_empty() && !item.text.is_empty() {
-                        items.push(Item { kind: Kind::Text, message_id: String::new(), origin: None, ..item });
-                    }
-                    items.extend(media);
-                }
+                played = Some(item);
+                break;
+            };
+            played = resolver.resolve(&link, &item).await.into_iter().next();
+            if played.is_some() {
+                break;
+            }
+            // Le lien ne répond pas : on essaie le média suivant, sinon le texte.
+            if !item.text.is_empty() {
+                text = Some(Item { kind: Kind::Text, message_id: String::new(), origin: None, ..item });
             }
         }
+        let items = played.or(text).into_iter().collect();
         let _ = sender.send(Message::Resolved(items));
     }
 }

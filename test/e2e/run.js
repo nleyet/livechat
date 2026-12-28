@@ -56,6 +56,9 @@ async function main() {
   files['/links/tiktokFile/generate/video/7106594312292453675'] = { type: 'video/mp4', body: fixture('tall.mp4') };
   const file = (name, type) => ({ filename: name, content_type: type, url: `${discord.origin}/${name}` });
 
+  /** Un message par vidéo. */
+  const postEach = (...names) => names.forEach((name) => discord.post({ attachments: [file(name, 'video/mp4')] }));
+
   const env = { LIVECHAT_TEST_API: discord.api, LIVECHAT_TEST_LINKS: `${discord.origin}/links`, LIVECHAT_USER_DATA: path.join(work, 'data') };
   let app = await launch(env);
   try {
@@ -95,12 +98,11 @@ async function main() {
     discord.post({ channel: discord.OTHER, attachments: [file('tall.mp4', 'video/mp4')] });
     await sleep(500);
     assert.equal(await video(), null, "un autre salon ne doit rien afficher");
-    discord.post({ attachments: [file('tall.mp4', 'video/mp4')], author: { id: '100000000000000009', username: 'robot', discriminator: '0', avatar: null, bot: true } });
-    discord.post({ attachments: [file('tall.mp4', 'video/mp4')], webhook_id: '100000000000000009' });
     discord.post({ content: 'juste du texte' });
     await sleep(500);
-    assert.equal(await visible(), false, 'ni bots, ni webhooks, ni texte seul par défaut');
-    discord.post({ content: 'mdr regardez ça', attachments: [file('large.mp4', 'video/mp4'), file('icon.png', 'image/png')] });
+    assert.equal(await visible(), false, 'pas de texte seul par défaut');
+    discord.post({ content: 'mdr regardez ça', attachments: [file('large.mp4', 'video/mp4')] });
+    discord.post({ attachments: [file('icon.png', 'image/png')] });
     await until('vidéo en lecture, au volume réglé', async () => {
       const v = await video();
       return v?.time > 0.1 && Math.abs(v.volume - 0.35) < 0.01 && !v.muted;
@@ -124,8 +126,35 @@ async function main() {
     await until('photo après la vidéo', () => overlay.evaluate(() => document.querySelector('#media img')?.naturalWidth > 0));
     await until('fenêtre cachée à la fin', async () => !(await visible()));
 
+    console.log('Bots, webhooks et messages privés');
+    const robot = { id: '100000000000000009', username: 'robot', discriminator: '0', avatar: null, bot: true };
+    const from = (name) => async () => (await video())?.time > 0.1 && (await overlay.textContent('#author')) === name;
+    const clip = [file('tall.mp4', 'video/mp4')];
+    const pass = async () => {
+      await settings.click('#skip');
+      await until('passé', async () => !(await visible()));
+    };
+    discord.post({ attachments: clip, author: robot, member: undefined });
+    await until('vidéo postée par un bot', from('robot'));
+    await pass();
+    discord.post({ attachments: clip, author: { ...robot, username: 'crochet' }, member: undefined, webhook_id: robot.id });
+    await until('vidéo postée par un webhook', from('crochet'));
+    await pass();
+    discord.post({ attachments: clip, type: 7 });
+    discord.postPrivate({ attachments: clip, author: discord.STRANGER });
+    discord.postPrivate({ attachments: clip, author: discord.BOT });
+    await sleep(700);
+    assert.equal(await visible(), false, 'ni annonce de Discord, ni inconnu, ni message privé écrit par le bot');
+    discord.postPrivate({ attachments: clip });
+    await until('vidéo envoyée en privé au bot, avec le pseudo du serveur', from('Bobby'));
+    await pass();
+    discord.postPrivate({ attachments: clip });
+    await until('deuxième message privé', from('Bobby'));
+    await pass();
+    assert.equal(discord.memberRequests.length, 1, 'le membre est demandé une seule fois');
+
     console.log('Cas limites');
-    discord.post({ attachments: [file('broken.mp4', 'video/mp4'), file('tall.mp4', 'video/mp4')] });
+    postEach('broken.mp4', 'tall.mp4');
     await until('vidéo illisible passée', async () => (await video())?.src.endsWith('tall.mp4'));
     await until('vidéo verticale lancée', async () => (await video())?.time > 0.1);
     const box = await overlay.evaluate(() => {
@@ -195,6 +224,23 @@ async function main() {
     assert.equal(await origin(), 'Instagram');
     await settings.click('#skip');
 
+    await until('Instagram passé', async () => !(await visible()));
+    const waiting = () => overlay.textContent('#waiting');
+    const both = [file('large.mp4', 'video/mp4'), file('tall.mp4', 'video/mp4')];
+    const several = discord.post({ content: 'https://youtu.be/jNQXAC9IVRw https://x.com/bob/status/123', attachments: both });
+    await until('un seul média par message, le tweet d’abord', async () => (await video())?.time > 0.1 && (await origin()) === 'Twitter');
+    discord.post({ id: several, event: 'MESSAGE_UPDATE', content: '', embeds: [
+      { type: 'gifv', url: 'https://tenor.com/z', video: { url: 'https://media.tenor.com/z', proxy_url: `${discord.origin}/tall.mp4` } },
+    ] });
+    await sleep(500);
+    assert.equal(await waiting(), '', 'rien d’autre ne doit attendre');
+    await settings.click('#skip');
+    await until('tweet passé', async () => !(await visible()));
+    delete files['/links/tweet/tweet-result'];
+    discord.post({ content: 'https://x.com/bob/status/404', attachments: both });
+    await until('tweet introuvable : le premier fichier', async () => (await video())?.src.endsWith('large.mp4') && (await waiting()) === '');
+    await settings.click('#skip');
+
     console.log('Sons');
     discord.post({ content: 'écoutez', attachments: [{ ...file('chanson.mp3', 'audio/mpeg'), title: 'Ma chanson préférée' }] });
     await until('MP3 lu au volume réglé, avec son nom', async () => {
@@ -219,11 +265,11 @@ async function main() {
     const buttonShown = () => overlay.evaluate(() => getComputedStyle(document.querySelector('#skip')).visibility === 'visible');
     const away = { x: -500, y: -500 };
     await cursor(away);
-    discord.post({ attachments: [file('tall.mp4', 'video/mp4'), file('large.mp4', 'video/mp4')] });
+    postEach('tall.mp4', 'large.mp4');
     await until('vidéo lancée, sans bouton', async () => (await video())?.time > 0.1 && !(await buttonShown()));
     // Plusieurs fois de suite, dans la file puis après une fenêtre cachée.
     for (let turn = 1; turn <= 3; turn++) {
-      if (turn > 1) discord.post({ attachments: [file('tall.mp4', 'video/mp4'), file('large.mp4', 'video/mp4')] });
+      if (turn > 1) postEach('tall.mp4', 'large.mp4');
       for (const name of ['tall.mp4', 'large.mp4']) {
         await until(`${name} affichée`, async () => (await video())?.src.endsWith(name) && (await video()).time > 0.1);
         // En boucle : seul le clic peut faire passer à la suite.
@@ -293,7 +339,7 @@ async function main() {
     const [held, shown] = process.platform === 'linux' ? ['ctrl+shift', 'Ctrl + Maj'] : ['ctrl+alt', 'Ctrl + Alt'];
     // En boucle : seul le raccourci peut faire passer à la suite.
     const started = async (name) => (await video())?.src.endsWith(name) && overlay.evaluate(() => (document.querySelector('#media video').loop = true));
-    const long = () => discord.post({ attachments: [file('large.mp4', 'video/mp4'), file('tall.mp4', 'video/mp4')] });
+    const long = () => postEach('large.mp4', 'tall.mp4');
     await until('écran libre', async () => !(await visible()));
     long();
     await until('média lancé', () => started('large.mp4'));

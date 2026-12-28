@@ -203,7 +203,8 @@ fn avatar(message: &Value) -> Option<String> {
     })
 }
 
-/// Liste les médias d'un message, dans l'ordre. `text` est son contenu avec les
+/// Liste les médias d'un message, tweets d'abord puis dans l'ordre : l'appli joue
+/// le premier qui marche. `text` est son contenu avec les
 /// mentions déjà remplacées par des noms. Un message sans média donne un seul
 /// élément de texte.
 pub fn extract(message: &Value, text: &str) -> Vec<Found> {
@@ -259,6 +260,7 @@ pub fn extract(message: &Value, text: &str) -> Vec<Found> {
     if count == 0 && !base.text.is_empty() {
         add("t".into(), Item { kind: Kind::Text, ..base }, None, regex(r"https?://").is_match(content));
     }
+    found.sort_by_key(|f| !matches!(f.link, Some(Link::Twitter { .. })));
     found
 }
 
@@ -341,6 +343,14 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!((items[0].key.as_str(), items[0].item.text.as_str()), ("1:l:twitter:123", "mdr"));
         assert_eq!(items[0].item.origin.as_deref(), Some("Twitter"));
+    }
+
+    #[test]
+    fn un_tweet_passe_avant_le_reste() {
+        let files = json!([file("a.mp4", Some("video/mp4"))]);
+        let items = found("https://youtu.be/jNQXAC9IVRw https://x.com/bob/status/123", files, json!([]));
+        let keys: Vec<_> = items.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(keys, ["1:l:twitter:123", "1:a:a.mp4", "1:l:youtube:jNQXAC9IVRw"]);
     }
 
     #[test]

@@ -37,15 +37,18 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const EMBED_WINDOW: Duration = Duration::from_secs(60);
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
-/// Serveurs, messages des serveurs et contenu des messages.
-const INTENTS: u64 = 1 | (1 << 9) | (1 << 15);
+/// Serveurs, messages des serveurs, messages privés et contenu des messages.
+const INTENTS: u64 = 1 | (1 << 9) | (1 << 12) | (1 << 15);
+const MEMBER_TIMEOUT: Duration = Duration::from_secs(5);
+/// Durée pendant laquelle on ne redemande pas les rôles de quelqu'un.
+const MEMBER_MEMORY: Duration = Duration::from_secs(300);
 const ADMINISTRATOR: u64 = 1 << 3;
 const VIEW_CHANNEL: u64 = 1 << 10;
 /// Salons où l'on peut écrire : textuel, vocal, annonces et conférence.
 const TEXT_CHANNELS: [u64; 4] = [0, 2, 5, 13];
-/// Messages écrits par quelqu'un : normal, réponse et commandes. Le reste vient
-/// de Discord (arrivées, épingles…).
-const HUMAN_MESSAGES: [u64; 4] = [0, 19, 20, 23];
+/// Vrais messages : normal, réponse et commandes. Le reste vient de Discord
+/// (arrivées, épingles…).
+const REAL_MESSAGES: [u64; 4] = [0, 19, 20, 23];
 
 const BAD_TOKEN: &str = "Discord refuse la clé du bot. Vérifie que tu l'as copiée en entier, ou génère-en une nouvelle.";
 const MISSING_INTENT: &str = "Il manque une autorisation au bot. Sur le portail Discord, page « Bot », active « Message Content Intent » puis reconnecte-toi.";
@@ -106,6 +109,7 @@ impl Bot {
         token: String,
         instance: String,
         watching: watch::Receiver<Option<String>>,
+        listening: watch::Receiver<Option<String>>,
         api: Option<String>,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
@@ -115,6 +119,8 @@ impl Bot {
             stop,
             instance,
             watching,
+            listening,
+            members: HashMap::new(),
             api: api.unwrap_or_else(|| API.into()),
             events,
             state: State { status: Status::Connecting, ..State::default() },
@@ -189,12 +195,12 @@ impl Guild {
     }
 
     /// https://discord.com/developers/docs/topics/permissions#permission-overwrites
-    fn can_view(&self, guild_id: &str, user_id: &str, channel: &Channel) -> bool {
+    fn can_view(&self, guild_id: &str, user_id: &str, roles: &[String], channel: &Channel) -> bool {
         if self.owner_id == user_id {
             return true;
         }
         let of_role = |id: &str| self.roles.get(id).map_or(0, |r| r.permissions);
-        let mut allowed = self.own_roles.iter().fold(of_role(guild_id), |sum, id| sum | of_role(id));
+        let mut allowed = roles.iter().fold(of_role(guild_id), |sum, id| sum | of_role(id));
         if allowed & ADMINISTRATOR != 0 {
             return true;
         }
@@ -204,7 +210,7 @@ impl Guild {
             allowed = (allowed & !deny) | allow;
         };
         apply(&|id| id == guild_id);
-        apply(&|id| self.own_roles.iter().any(|role| role == id));
+        apply(&|id| roles.iter().any(|role| role == id));
         apply(&|id| id == user_id);
         allowed & VIEW_CHANNEL != 0
     }
@@ -213,7 +219,7 @@ impl Guild {
         let mut channels: Vec<_> = self
             .channels
             .iter()
-            .filter(|(_, c)| TEXT_CHANNELS.contains(&c.kind) && self.can_view(id, user_id, c))
+            .filter(|(_, c)| TEXT_CHANNELS.contains(&c.kind) && self.can_view(id, user_id, &self.own_roles, c))
             .collect();
         let category = |c: &Channel| c.parent.as_ref().and_then(|p| self.channels.get(p)).map_or(-1, |p| p.position);
         channels.sort_by_key(|(id, c)| (category(c), c.position, *id));
@@ -274,6 +280,10 @@ struct Connection {
     instance: String,
     /// Code du média à l'écran.
     watching: watch::Receiver<Option<String>>,
+    /// Salon écouté : seuls ceux qui le voient peuvent aussi écrire au bot en privé.
+    listening: watch::Receiver<Option<String>>,
+    /// Membres déjà demandés à Discord ; `None` s'ils ne sont pas sur le serveur.
+    members: HashMap<(String, String), (Instant, Option<Value>)>,
     people: watch::Sender<Option<usize>>,
     /// Compte les applis ouvertes ; s'arrête avec la connexion.
     crowd: JoinSet<()>,
@@ -431,7 +441,11 @@ impl Connection {
                     if name == "READY" {
                         guilds_deadline.as_mut().reset(Instant::now() + Duration::from_secs(10));
                     }
-                    self.dispatch(name, data);
+                    match name {
+                        "MESSAGE_CREATE" => self.message(data).await,
+                        "MESSAGE_UPDATE" if is_recent(data) => self.message(data).await,
+                        _ => self.dispatch(name, data),
+                    }
                     if matches!(name, "READY" | "RESUMED") {
                         accepted = true;
                         self.count_people();
@@ -516,8 +530,6 @@ impl Connection {
                 return;
             }
             "RESUMED" => return self.set_status(Status::Ready, None),
-            "MESSAGE_CREATE" => return self.message(data),
-            "MESSAGE_UPDATE" if is_recent(data) => return self.message(data),
             "GUILD_CREATE" => {
                 let id = string(&data["id"]);
                 self.guilds.insert(id.clone(), Guild::new(data, &self.user_id));
@@ -559,16 +571,72 @@ impl Connection {
         self.publish();
     }
 
-    fn message(&self, data: &Value) {
-        // Ni bots, ni webhooks, ni annonces de Discord (arrivées, épingles…).
-        let by_bot = data["author"]["bot"] == true || !data["webhook_id"].is_null() || data["author"]["id"].is_null();
-        if by_bot || !data["type"].as_u64().is_some_and(|kind| HUMAN_MESSAGES.contains(&kind)) {
+    async fn message(&mut self, data: &Value) {
+        let real = data["type"].as_u64().is_some_and(|kind| REAL_MESSAGES.contains(&kind));
+        if !real || data["author"]["id"].is_null() {
             return;
         }
-        let found = media::extract(data, &self.readable(data));
-        if !found.is_empty() {
-            let _ = self.events.send(Event::Media { channel_id: string(&data["channel_id"]), found });
+        if data["guild_id"].is_null() {
+            if let Some(message) = self.private_message(data).await {
+                self.show(&message);
+            }
+        } else {
+            self.show(data);
         }
+    }
+
+    fn show(&self, message: &Value) {
+        let found = media::extract(message, &self.readable(message));
+        if !found.is_empty() {
+            let _ = self.events.send(Event::Media { channel_id: string(&message["channel_id"]), found });
+        }
+    }
+
+    /// Message privé, présenté comme s'il venait du salon écouté. Rien si son auteur
+    /// ne voit pas ce salon : n'importe qui sur un serveur du bot peut lui écrire.
+    async fn private_message(&mut self, data: &Value) -> Option<Value> {
+        let author = data["author"]["id"].as_str()?;
+        // Ce que le bot écrit lui-même à quelqu'un ne regarde personne d'autre.
+        if author == self.user_id {
+            return None;
+        }
+        let channel_id = self.listening.borrow().clone()?;
+        let guild_id = self.guilds.iter().find(|(_, g)| g.channels.contains_key(&channel_id))?.0.clone();
+        let member = self.member(&guild_id, author).await?;
+        let roles: Vec<String> = list(&member["roles"]).iter().map(string).collect();
+        let guild = self.guilds.get(&guild_id)?;
+        if !guild.can_view(&guild_id, author, &roles, guild.channels.get(&channel_id)?) {
+            return None;
+        }
+        let mut message = data.clone();
+        message["guild_id"] = json!(guild_id);
+        message["channel_id"] = json!(channel_id);
+        message["member"] = member;
+        Some(message)
+    }
+
+    async fn member(&mut self, guild_id: &str, user_id: &str) -> Option<Value> {
+        self.members.retain(|_, (at, _)| at.elapsed() < MEMBER_MEMORY);
+        let key = (guild_id.to_owned(), user_id.to_owned());
+        if let Some((_, member)) = self.members.get(&key) {
+            return member.clone();
+        }
+        let client = reqwest::Client::builder().timeout(MEMBER_TIMEOUT).build().ok()?;
+        let request = client
+            .get(format!("{}/v10/guilds/{guild_id}/members/{user_id}", self.api))
+            .header("authorization", format!("Bot {}", self.token))
+            .header("user-agent", USER_AGENT);
+        let response = request.send().await.ok()?;
+        let member = match response.status().as_u16() {
+            200 => Some(response.json().await.ok()?),
+            404 => None,
+            status => {
+                eprintln!("Message privé ignoré : Discord répond {status}");
+                return None;
+            }
+        };
+        self.members.insert(key, (Instant::now(), member.clone()));
+        member
     }
 
     /// Contenu d'un message, avec des noms à la place des mentions.
@@ -639,6 +707,19 @@ mod tests {
         assert_eq!(visible(json!([])), ["premier", "second"]);
         assert_eq!(visible(json!(["7"])), ["premier", "second", "vip"]);
         assert_eq!(visible(json!(["8"])), ["premier", "second", "caché", "vip"]);
+    }
+
+    #[test]
+    fn seuls_ceux_qui_voient_le_salon_ecrivent_en_prive() {
+        let guild = guild(json!(["8"]));
+        let can = |user: &str, roles: &[&str], channel: &str| {
+            let roles: Vec<String> = roles.iter().map(|r| r.to_string()).collect();
+            guild.can_view(GUILD, user, &roles, &guild.channels[channel])
+        };
+        assert!(can("50", &[], "1"));
+        assert!(!can("50", &[], "4"));
+        assert!(can("50", &["7"], "4"));
+        assert!(can("1", &[], "3"), "propriétaire");
     }
 
     #[test]

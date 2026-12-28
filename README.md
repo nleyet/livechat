@@ -27,7 +27,9 @@ Quelqu'un poste une vidéo dans le salon : elle se joue dans un coin de l'écran
 
 À côté du nom de la personne, une étiquette dit d'où vient le média : Twitter, YouTube, TikTok, Tenor… ou « Envoyé sur Discord » pour un fichier posté directement.
 
-Les médias passent un par un, avec le temps restant, une barre de progression, le nombre de personnes en train de regarder (à côté de l'œil) et le nombre de médias en attente. Les messages de bots sont toujours ignorés.
+Les médias passent un par un, avec le temps restant, une barre de progression, le nombre de personnes en train de regarder (à côté de l'œil) et le nombre de médias en attente. Les messages des bots et des webhooks passent comme les autres.
+
+Un message ne joue qu'un seul média : le tweet s'il y en a un, sinon le premier.
 
 ## Installer
 
@@ -63,6 +65,7 @@ Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autr
 - Quand rien ne passe, l'appli ferme le moteur qui affiche les vidéos (celui d'Edge, déjà présent dans Windows) et n'utilise presque plus de mémoire.
 - Le statut du bot, dans la liste des membres, et l'onglet Connexion disent combien de personnes ont LiveChat ouvert. Le nombre met une à deux minutes à suivre, un peu plus si un PC s'éteint d'un coup. Les versions avant la 2.1 ne sont pas comptées.
 - Le nombre de personnes en train de regarder arrive deux ou trois secondes après le début, puis suit avec quelques secondes de retard. Seules les versions 2.2 et suivantes comptent.
+- On peut aussi envoyer un média au bot en message privé : il s'affiche chez tout le monde, avec le pseudo de la personne. Seuls ceux qui ont accès au salon écouté peuvent le faire.
 - En pause, les médias reçus sont ignorés, pas gardés pour plus tard.
 - Un jeu en plein écran exclusif cache la vidéo. Mettez-le en « fenêtré sans bordure ».
 - Les vidéos YouTube et TikTok s'arrêtent au bout de 10 minutes. Celles dont l'auteur interdit la lecture hors du site sont passées.

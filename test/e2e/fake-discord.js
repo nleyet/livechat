@@ -9,6 +9,9 @@ const USER = { id: '100000000000000002', username: 'bob', global_name: 'Bob', di
 const GUILD = '200000000000000001';
 const CHANNEL = '300000000000000001';
 const OTHER = '300000000000000002';
+const DM = '300000000000000003';
+/** Pas sur le serveur, contrairement à USER. */
+const STRANGER = { id: '100000000000000003', username: 'inconnu', discriminator: '0', avatar: null };
 
 /** Juste assez de l'API Discord pour connecter discord.js et poster des messages. */
 async function startFakeDiscord(files) {
@@ -20,6 +23,7 @@ async function startFakeDiscord(files) {
   // Le dernier statut de chaque session. Comme le vrai Discord, garde celles qui
   // ont coupé sans dire au revoir (code 1000).
   const presences = [];
+  const memberRequests = [];
   // Emojis d'application, où les applis se comptent. `refuse` imite une limite de
   // débit, et `refuseWrites` la même pour les seules écritures.
   const emojis = { items: [], requests: [], refuse: false, refuseWrites: false };
@@ -72,6 +76,10 @@ async function startFakeDiscord(files) {
       let body = '';
       req.on('data', (chunk) => (body += chunk));
       return req.on('end', () => answerEmojis(req, res, body));
+    }
+    if (req.url === `/api/v10/guilds/${GUILD}/members/${USER.id}`) {
+      memberRequests.push(req.url);
+      return res.end(JSON.stringify({ user: USER, nick: 'Bobby', roles: [], avatar: null }));
     }
     res.statusCode = 404;
     res.end('{"message":"404","code":0}');
@@ -141,7 +149,9 @@ async function startFakeDiscord(files) {
     for (const send of senders) send(event, message);
     return messageId;
   }
-  return { api: `${origin}/api`, origin, post, emojis, statuses: () => presences.map((p) => p.text), close: () => server.close(), drop: (code) => closeWith(code), GUILD, CHANNEL, OTHER };
+  /** Message privé au bot : ni serveur, ni membre. */
+  const postPrivate = (message) => post({ channel: DM, guild_id: undefined, member: undefined, ...message });
+  return { postPrivate, memberRequests, BOT, STRANGER, api: `${origin}/api`, origin, post, emojis, statuses: () => presences.map((p) => p.text), close: () => server.close(), drop: (code) => closeWith(code), GUILD, CHANNEL, OTHER };
 }
 
 module.exports = { startFakeDiscord };
