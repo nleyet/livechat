@@ -24,7 +24,7 @@ use tokio_tungstenite::{
 };
 
 use crate::{
-    crowd,
+    crowd::{self, Viewers},
     media::{self, Found},
 };
 
@@ -91,6 +91,7 @@ pub struct State {
 pub enum Event {
     State(State),
     Media { channel_id: String, found: Vec<Found> },
+    Viewers(Viewers),
 }
 
 /// Tâche de connexion ; elle dit au revoir à Discord et s'arrête quand on la lâche.
@@ -101,12 +102,19 @@ pub struct Bot {
 
 impl Bot {
     /// `api` : adresse de Discord, remplacée pendant les tests.
-    pub fn connect(token: String, instance: String, api: Option<String>, events: mpsc::UnboundedSender<Event>) -> Self {
+    pub fn connect(
+        token: String,
+        instance: String,
+        watching: watch::Receiver<Option<String>>,
+        api: Option<String>,
+        events: mpsc::UnboundedSender<Event>,
+    ) -> Self {
         let (alive, stop) = watch::channel(());
         let connection = Connection {
             token,
             stop,
             instance,
+            watching,
             api: api.unwrap_or_else(|| API.into()),
             events,
             state: State { status: Status::Connecting, ..State::default() },
@@ -264,6 +272,8 @@ struct Connection {
     /// Serveurs annoncés dont la description n'est pas encore arrivée.
     expected: HashSet<String>,
     instance: String,
+    /// Code du média à l'écran.
+    watching: watch::Receiver<Option<String>>,
     people: watch::Sender<Option<usize>>,
     /// Compte les applis ouvertes ; s'arrête avec la connexion.
     crowd: JoinSet<()>,
@@ -471,7 +481,15 @@ impl Connection {
     fn count_people(&mut self) {
         let Some(application_id) = self.state.application_id.clone().filter(|_| self.crowd.is_empty()) else { return };
         let (api, token, instance) = (self.api.clone(), self.token.clone(), self.instance.clone());
-        self.crowd.spawn(crowd::watch(crowd::Access { api, token, application_id, instance }, self.people.clone()));
+        let access = crowd::Access { api, token, application_id, instance, watching: self.watching.clone() };
+        let (sender, mut viewers) = mpsc::unbounded_channel();
+        let events = self.events.clone();
+        self.crowd.spawn(crowd::watch(access, self.people.clone(), sender));
+        self.crowd.spawn(async move {
+            while let Some(viewers) = viewers.recv().await {
+                let _ = events.send(Event::Viewers(viewers));
+            }
+        });
     }
 
     /// Statut du bot dans la liste des membres. Toutes les applis donnent le même.

@@ -42,11 +42,17 @@ pub struct Settings {
     pub show_text: bool,
     pub autostart: bool,
     pub paused: bool,
+    /// Vide : pas de raccourci.
+    pub skip_shortcut: String,
+    pub pause_shortcut: String,
     pub tried_update: Option<String>,
     pub reopen_settings: bool,
     /// Tiré au hasard, pour compter les applis ouvertes. Rien de personnel.
     pub instance: Option<String>,
 }
+
+/// Sous Linux, Ctrl + Alt + F1 à F12 quitte le bureau pour une console.
+pub const SHORTCUT_MODIFIERS: &str = if cfg!(target_os = "linux") { "Ctrl+Shift" } else { "Ctrl+Alt" };
 
 impl Default for Settings {
     fn default() -> Self {
@@ -65,6 +71,8 @@ impl Default for Settings {
             show_text: false,
             autostart: false,
             paused: false,
+            skip_shortcut: format!("{SHORTCUT_MODIFIERS}+F10"),
+            pause_shortcut: format!("{SHORTCUT_MODIFIERS}+F9"),
             tried_update: None,
             reopen_settings: false,
             instance: None,
@@ -82,6 +90,10 @@ fn set<T: DeserializeOwned>(target: &mut T, value: &Value, valid: impl Fn(&T) ->
 
 fn is_snowflake(id: &str) -> bool {
     (5..=25).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_shortcut(keys: &str) -> bool {
+    keys.is_empty() || keys.parse::<tauri_plugin_global_shortcut::Shortcut>().is_ok()
 }
 
 fn is_instance(id: &str) -> bool {
@@ -109,6 +121,8 @@ impl Settings {
                 "showText" => set(&mut self.show_text, value, |_| true),
                 "autostart" => set(&mut self.autostart, value, |_| true),
                 "paused" => set(&mut self.paused, value, |_| true),
+                "skipShortcut" => set(&mut self.skip_shortcut, value, |v| is_shortcut(v)),
+                "pauseShortcut" => set(&mut self.pause_shortcut, value, |v| is_shortcut(v)),
                 "triedUpdate" => set(&mut self.tried_update, value, short),
                 "reopenSettings" => set(&mut self.reopen_settings, value, |_| true),
                 "instance" => set(&mut self.instance, value, |v| v.as_deref().is_none_or(is_instance)),

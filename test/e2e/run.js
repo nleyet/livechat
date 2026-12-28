@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { startFakeDiscord } = require('./fake-discord');
-const { launch, realClick, screenshot, sleep, until } = require('./driver');
+const { launch, realClick, realKeys, screenshot, sleep, until } = require('./driver');
 
 const ROOT = path.join(__dirname, '..', '..');
 const shots = process.env.SHOTS_DIR;
@@ -107,6 +107,8 @@ async function main() {
     });
     assert.equal(await visible(), true);
     assert.equal(await overlay.textContent('#author'), 'Bobby');
+    const origin = () => overlay.textContent('#origin');
+    assert.equal(await origin(), 'Envoyé sur Discord');
     assert.equal(await overlay.textContent('#waiting'), '1 en attente');
     const progress = () => overlay.evaluate(() => Number(/scaleX\((.*)\)/.exec(document.querySelector('#progress').style.transform)?.[1]));
     await until('barre de progression', async () => (await progress()) > 0.4);
@@ -144,6 +146,7 @@ async function main() {
       { type: 'gifv', url: 'https://tenor.com/x', video: { url: 'https://media.tenor.com/x', proxy_url: `${discord.origin}/tall.mp4` } },
     ] });
     await until('gif ajouté après coup, muet', async () => (await video())?.muted === true);
+    assert.equal(await origin(), 'Tenor');
     await until('gif terminé', async () => !(await visible()));
 
     console.log('Liens');
@@ -165,6 +168,7 @@ async function main() {
       return { inside: c.top >= 0 && c.bottom <= innerHeight, hidden: h.scrollHeight - h.clientHeight };
     });
     assert.deepEqual(await fits(), { inside: true, hidden: 0 }, 'le long tweet doit tenir en entier');
+    assert.equal(await origin(), 'Twitter');
     await shot('9-tweet');
     await settings.click('#skip');
     discord.post({ content: 'https://youtu.be/jNQXAC9IVRw' });
@@ -172,6 +176,7 @@ async function main() {
       const list = (await calls()).join(' ');
       return /setVolume:35.*playVideo/.test(list);
     });
+    assert.equal(await origin(), 'YouTube');
     await until('YouTube : fini tout seul', async () => !(await visible()));
     discord.post({ content: 'https://www.tiktok.com/@bob/video/6718335390845095173' });
     await until('TikTok, lecteur de secours : volume réglé avant le son', async () => (await calls()).some((c) => /^volume:0\.3[45]/.test(c))).catch(async (e) => { console.log(await calls(), await overlay.evaluate(() => document.querySelector('#media').innerHTML)); throw e; });
@@ -182,10 +187,12 @@ async function main() {
     await until('TikTok passé', async () => !(await visible()));
     discord.post({ content: 'https://www.tiktok.com/@bob/video/7106594312292453675' });
     await until('TikTok : vidéo lue', async () => (await video())?.time > 0.1);
+    assert.equal(await origin(), 'TikTok');
     await settings.click('#skip');
     discord.post({ content: 'https://www.instagram.com/reel/Chunk8-jurw/' });
     await until('Instagram : vidéo et légende', async () =>
       (await video())?.time > 0.1 && (await overlay.textContent('#tweet-handle')) === '@carole' && (await overlay.textContent('#tweet-text')) === 'Un Reel drôle');
+    assert.equal(await origin(), 'Instagram');
     await settings.click('#skip');
 
     console.log('Sons');
@@ -278,6 +285,69 @@ async function main() {
     await until('vidéo de test', async () => (await video())?.time > 0.1);
     await shot('7-test');
     await settings.click('#skip');
+
+    console.log('Raccourcis');
+    const notice = () => overlay.evaluate(() => (document.querySelector('#notice').checkVisibility() ? document.querySelector('#notice').textContent.trim() : null));
+    const paused = async () => (await settings.call('state')).settings.paused;
+    // Sous Linux, Ctrl + Alt + F9 change de console.
+    const [held, shown] = process.platform === 'linux' ? ['ctrl+shift', 'Ctrl + Maj'] : ['ctrl+alt', 'Ctrl + Alt'];
+    // En boucle : seul le raccourci peut faire passer à la suite.
+    const started = async (name) => (await video())?.src.endsWith(name) && overlay.evaluate(() => (document.querySelector('#media video').loop = true));
+    const long = () => discord.post({ attachments: [file('large.mp4', 'video/mp4'), file('tall.mp4', 'video/mp4')] });
+    await until('écran libre', async () => !(await visible()));
+    long();
+    await until('média lancé', () => started('large.mp4'));
+    realKeys(`${held}+F10`);
+    await until('le raccourci passe le média', () => started('tall.mp4'));
+    realKeys(`${held}+F9`);
+    await until('le raccourci met en pause et le dit', async () => (await visible()) && (await notice()) === 'LiveChat en pause' && !(await video()));
+    assert.equal(await paused(), true);
+    await shot('13-pause');
+    await until('petit message parti tout seul', async () => !(await visible()));
+    realKeys(`${held}+F9`);
+    await until('reprise annoncée', async () => (await visible()) && (await notice()) === 'LiveChat reprend');
+    assert.equal(await paused(), false);
+    discord.post({ attachments: [file('tall.mp4', 'video/mp4')] });
+    await until('un média remplace le petit message', async () => (await video())?.time > 0.1 && (await notice()) === null);
+    await settings.click('#skip');
+
+    const row = (command) => `[data-command="${command}"]`;
+    const press = (init) => settings.evaluate((i) => dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...i })), init);
+    const label = (command) => settings.textContent(`${row(command)} button`);
+    assert.equal(await label('skip'), `${shown} + F10`);
+    await settings.click(`${row('skip')} button`);
+    assert.match(await label('skip'), /Appuie/);
+    await shot('14-raccourci');
+    // Clavier AZERTY : la touche A est à la place du Q américain.
+    await press({ key: 'a', code: 'KeyQ', keyCode: 65, ctrlKey: true, altKey: true });
+    await until('lettre selon le clavier', async () => (await label('skip')) === 'Ctrl + Alt + A');
+    await settings.click(`${row('skip')} button`);
+    await press({ key: 'F8', code: 'F8', keyCode: 119 });
+    await until('raccourci pour passer changé', async () => (await label('skip')) === 'F8');
+    long();
+    await until('média lancé', () => started('large.mp4'));
+    realKeys(`${held}+F10`);
+    await sleep(300);
+    assert.ok((await video())?.src.endsWith('large.mp4'), "l'ancien raccourci ne fait plus rien");
+    realKeys('F8');
+    await until('F8 passe le média', () => started('tall.mp4'));
+    await settings.click('#skip');
+    const error = () => settings.textContent('#shortcut-error');
+    await settings.click(`${row('pause')} button`);
+    await press({ key: 'F8', code: 'F8', keyCode: 119 });
+    await until('raccourci en double refusé', async () => /sert déjà/.test(await error()) && (await label('pause')) === `${shown} + F9`);
+    await settings.click(`${row('pause')} button`);
+    await press({ key: 'k', code: 'KeyK', keyCode: 75 });
+    await until('lettre seule refusée', async () => /Ajoute Ctrl ou Alt/.test(await error()));
+    await shot('15-raccourci-refuse');
+    await settings.click(`${row('pause')} button`);
+    await press({ key: 'Escape', code: 'Escape', keyCode: 27 });
+    await until('Échap annule', async () => (await label('pause')) === `${shown} + F9`);
+    await settings.click(`${row('pause')} button.link`);
+    await until('raccourci retiré', async () => (await label('pause')) === 'Aucun');
+    realKeys(`${held}+F9`);
+    await sleep(300);
+    assert.equal(await paused(), false, 'un raccourci retiré ne fait plus rien');
 
     await settings.click('#tab-connection');
     await settings.click('#copy-invite');

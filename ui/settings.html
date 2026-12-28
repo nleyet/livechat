@@ -55,14 +55,19 @@
         <option value="600">Après 10 minutes</option>
       </select>
     </label>
-    <label class="check"><input type="checkbox" data-setting="showCaption"> Afficher l'auteur et le texte</label>
+    <label class="check"><input type="checkbox" data-setting="showCaption"> Afficher l'auteur, la provenance et le texte</label>
     <label class="check"><input type="checkbox" data-setting="showText"> Afficher aussi les messages sans média</label>
     <label class="check"><input type="checkbox" data-setting="autostart"> Lancer LiveChat au démarrage de l'ordinateur</label>
     <div class="actions">
       <button class="primary" id="test">Lancer un test</button>
       <button id="skip">Passer ce média</button>
     </div>
-    <p class="hint" id="shortcut"></p>
+    <div class="shortcuts">
+      <h3>Raccourcis, même depuis un jeu</h3>
+      <div class="shortcut" data-command="skip"><span>Passer</span><button aria-label="Raccourci pour passer"></button><button class="link">Retirer</button></div>
+      <div class="shortcut" data-command="pause"><span>Pause</span><button aria-label="Raccourci pour la pause"></button><button class="link">Retirer</button></div>
+      <p class="error" id="shortcut-error" role="alert"></p>
+    </div>
     <div class="actions" id="update-row">
       <button id="update-app"></button>
       <p class="hint" id="version"></p>

@@ -7,11 +7,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { startFakeDiscord } = require('./fake-discord');
-const { launch, sleep, until } = require('./driver');
+const { launch, screenshot, sleep, until } = require('./driver');
 
 (async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'livechat-crowd-'));
-  const discord = await startFakeDiscord({});
+  const video = fs.readFileSync(path.join(__dirname, 'fixtures', 'tall.mp4'));
+  const discord = await startFakeDiscord({ '/tall.mp4': { type: 'video/mp4', body: video } });
   const { emojis } = discord;
   const code = `livechat-${Buffer.from(JSON.stringify(['a.b.c', discord.GUILD, discord.CHANNEL])).toString('base64url')}`;
   const running = new Set();
@@ -26,7 +27,7 @@ const { launch, sleep, until } = require('./driver');
       await app[how]();
       running.delete(app);
     };
-    return { page, quit: stop('quit'), crash: stop('crash'), listening: async () => /Écoute/.test(await page.textContent('#status')) };
+    return { page, overlay: app.page('overlay'), quit: stop('quit'), crash: stop('crash'), listening: async () => /Écoute/.test(await page.textContent('#status')) };
   };
   const shows = (app, text) => async () => (await app.page.textContent('#people')).includes(text);
   const statuses = (...expected) => () => JSON.stringify(discord.statuses()) === JSON.stringify(expected);
@@ -44,6 +45,34 @@ const { launch, sleep, until } = require('./driver');
     await until('deux : vu par bob', shows(bob, '2 personnes'));
     await until('deux : vu par alice', shows(alice, '2 personnes'));
     await until('deux : même statut partout', statuses('2 personnes sur LiveChat', '2 personnes sur LiveChat'));
+
+    console.log('Qui regarde');
+    const viewers = (app) => app.overlay.evaluate(() => {
+      const element = document.querySelector('#viewers');
+      // En boucle : le média reste tant que le test n'y touche pas.
+      for (const v of document.querySelectorAll('#media video')) v.loop = true;
+      return element.checkVisibility() ? element.textContent.trim() : null;
+    });
+    const sees = (app, count) => async () => (await viewers(app)) === count;
+    const post = () => discord.post({ attachments: [{ filename: 'tall.mp4', content_type: 'video/mp4', url: `${discord.origin}/tall.mp4` }] });
+    post();
+    await until('deux regardent : vu par alice', sees(alice, '2'));
+    await until('deux regardent : vu par bob', sees(bob, '2'));
+    if (process.env.SHOTS_DIR) screenshot(path.join(process.env.SHOTS_DIR, 'qui-regarde.png'));
+    await bob.page.call('skip');
+    await until('bob passe : alice regarde seule', sees(alice, '1'));
+    assert.ok(await shows(alice, '2 personnes')(), 'passer un média ne déconnecte pas');
+    await alice.page.call('skip');
+    await bob.page.call('update', { paused: true });
+    post();
+    await until('bob en pause : pas compté', sees(alice, '1'));
+    await bob.page.call('update', { paused: false });
+    emojis.refuseWrites = true;
+    await sleep(1000);
+    assert.ok(await sees(alice, '1')() && await shows(alice, '2 personnes')(), 'écriture limitée : on compte toujours');
+    emojis.refuseWrites = false;
+    await alice.page.call('skip');
+    await until('plus personne ne regarde', () => beacons().every((e) => /^livechat_[0-9a-f]{8}_\d+$/.test(e.name)));
 
     await bob.quit();
     assert.equal(beacons().length, 1, 'quitter efface la balise');

@@ -24,6 +24,8 @@ body[data-corner$="right"] { justify-content: flex-end; }
 .who span { color: #a9b0c7; }
 .who img { flex: none; width: 1.9em; height: 1.9em; border-radius: 50%; object-fit: cover; }
 #author { color: #ffb84d; }
+.who #origin { flex: none; padding: 0.1em 0.6em; border-radius: 1em; background: #2c3247; font-size: 0.8em; }
+#origin:empty { display: none; }
 #tweet { display: grid; gap: 0.35em; padding: 0.6em 0.7em; border-radius: 8px; background: #232838; }
 #tweet .who img { width: 1.5em; height: 1.5em; }
 
@@ -45,9 +47,13 @@ body[data-corner$="right"] { justify-content: flex-end; }
 #footer { flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px; }
 #track { flex: 1; height: 4px; border-radius: 2px; background: #3b4159; overflow: hidden; }
 #progress { height: 100%; background: #ffb84d; transform: scaleX(0); transform-origin: left; }
-#left, #waiting { font-size: 12px; line-height: 1; color: #a9b0c7; white-space: nowrap; }
+#left, #waiting, #viewers { font-size: 12px; line-height: 1; color: #a9b0c7; white-space: nowrap; }
 #left { font-variant-numeric: tabular-nums; }
 #left:empty, #waiting:empty { display: none; }
+
+#viewers { display: flex; align-items: center; gap: 4px; }
+#viewers b { color: #e9ebf3; font-weight: 600; font-variant-numeric: tabular-nums; }
+svg { flex: none; width: 1.2em; height: 1.2em; fill: currentcolor; }
 
 #skip {
   position: absolute;
@@ -82,3 +88,15 @@ body[data-corner$="right"] { justify-content: flex-end; }
   border-radius: 10px;
   background: rgb(18 20 29 / 82%);
 }
+
+#notice {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.6em 1em;
+  border-radius: 10px;
+  background: #12141d;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#notice svg { color: #ffb84d; }

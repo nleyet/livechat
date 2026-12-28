@@ -72,6 +72,15 @@ pub enum Link {
 }
 
 impl Link {
+    pub fn site(&self) -> &'static str {
+        match self {
+            Link::Twitter { .. } => "Twitter",
+            Link::YouTube { .. } => "YouTube",
+            Link::TikTok { .. } | Link::TikTokShort { .. } => "TikTok",
+            Link::Instagram { .. } => "Instagram",
+        }
+    }
+
     pub fn key(&self) -> String {
         match self {
             Link::Twitter { id } => format!("twitter:{id}"),

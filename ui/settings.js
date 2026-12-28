@@ -56,7 +56,7 @@ function renderUpdate({ version, update, next, percent }) {
   $('version').textContent = `Version ${version}${detail}`;
 }
 
-function renderDisplay({ settings, displays, display, playing, skipShortcut, app }) {
+function renderDisplay({ settings, displays, display, playing, shortcuts, app }) {
   renderUpdate(app);
   for (const input of document.querySelectorAll('[data-setting]')) {
     const value = settings[input.dataset.setting];
@@ -76,7 +76,7 @@ function renderDisplay({ settings, displays, display, playing, skipShortcut, app
   fillSelect($('display'), displays, display);
   $('max-video').value = String(settings.maxVideoSeconds);
   $('skip').disabled = !playing;
-  $('shortcut').textContent = skipShortcut ? `Depuis un jeu, ${skipShortcut} passe le média en cours.` : '';
+  renderShortcuts(shortcuts);
 }
 
 /** Rectangle à l'échelle, tel qu'une vidéo 16:9 apparaîtra sur l'écran. */
@@ -164,6 +164,96 @@ $('portal').addEventListener('click', () => livechat.openPortal());
 $('add-server').addEventListener('click', () => livechat.addToServer());
 $('retry').addEventListener('click', () => livechat.retry());
 $('disconnect').addEventListener('click', () => livechat.disconnect());
+
+/* ---------- Raccourcis ---------- */
+
+const KEY_NAMES = {
+  Super: navigator.platform.startsWith('Win') ? 'Windows' : 'Super', Shift: 'Maj',
+  ArrowUp: 'Haut', ArrowDown: 'Bas', ArrowLeft: 'Gauche', ArrowRight: 'Droite',
+  Space: 'Espace', Insert: 'Inser', Delete: 'Suppr', Home: 'Début', End: 'Fin',
+  PageUp: 'Page préc.', PageDown: 'Page suiv.', ScrollLock: 'Arrêt défil.',
+  NumpadAdd: 'Pavé +', NumpadSubtract: 'Pavé -', NumpadMultiply: 'Pavé *', NumpadDivide: 'Pavé /', NumpadDecimal: 'Pavé .',
+};
+const MODIFIERS = ['Control', 'Alt', 'AltGraph', 'Shift', 'Meta', 'OS'];
+/** Raccourci en cours de choix : « skip » ou « pause ». */
+let choosing = null;
+
+/** « Ctrl+Alt+KeyK » donne « Ctrl + Alt + K ». */
+function keysLabel(keys) {
+  const name = (key) => KEY_NAMES[key] ?? key.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Pavé ');
+  return keys.split('+').map(name).join(' + ');
+}
+
+/** Touche au sens de l'appli. Les lettres suivent le clavier : A reste A en AZERTY. */
+function keyOf({ code, keyCode }) {
+  if (keyCode >= 65 && keyCode <= 90) return `Key${String.fromCharCode(keyCode)}`;
+  const known = /^(F\d+|Digit\d|Numpad(\d|Add|Subtract|Multiply|Divide|Decimal)|Arrow\w+|Space|Insert|Delete|Home|End|Page\w+|Pause|ScrollLock)$/;
+  return known.test(code) ? code : null;
+}
+
+function renderShortcuts(shortcuts) {
+  for (const row of document.querySelectorAll('.shortcut')) {
+    const { command } = row.dataset;
+    const { keys, active } = shortcuts[command];
+    const [choose, remove] = row.querySelectorAll('button');
+    const chosen = choosing === command;
+    choose.classList.toggle('choosing', chosen);
+    const taken = keys && !active && !choosing ? ' (déjà pris)' : '';
+    choose.textContent = chosen ? 'Appuie sur les touches…' : keys ? keysLabel(keys) + taken : 'Aucun';
+    remove.hidden = chosen || !keys;
+  }
+}
+
+function choose(command) {
+  choosing = command;
+  $('shortcut-error').textContent = '';
+  renderShortcuts(state.shortcuts);
+}
+
+function cancelChoice() {
+  if (!choosing) return;
+  choose(null);
+  livechat.chooseShortcut(false);
+}
+
+async function setShortcut(command, keys) {
+  choose(null);
+  const { error } = await livechat.setShortcut({ command, keys });
+  $('shortcut-error').textContent = error ?? '';
+}
+
+for (const row of document.querySelectorAll('.shortcut')) {
+  const { command } = row.dataset;
+  const [button, remove] = row.querySelectorAll('button');
+  button.addEventListener('click', () => {
+    if (choosing === command) return cancelChoice();
+    choose(command);
+    livechat.chooseShortcut(true);
+  });
+  remove.addEventListener('click', () => setShortcut(command, ''));
+}
+addEventListener('blur', cancelChoice);
+addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('.shortcut')) cancelChoice();
+});
+addEventListener('keydown', (event) => {
+  if (!choosing) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat || MODIFIERS.includes(event.key)) return;
+  const held = [
+    (event.ctrlKey || event.getModifierState('AltGraph')) && 'Ctrl',
+    (event.altKey || event.getModifierState('AltGraph')) && 'Alt',
+    event.shiftKey && 'Shift',
+    event.metaKey && 'Super',
+  ].filter(Boolean);
+  if (event.key === 'Escape' && !held.length) return cancelChoice();
+  const key = keyOf(event);
+  if (key) setShortcut(choosing, [...held, key].join('+'));
+  else $('shortcut-error').textContent = 'Prends plutôt une lettre, un chiffre ou une touche F1 à F12.';
+}, true);
+// Une barre d'espace relâchée ne doit pas cliquer sur le bouton qu'on vient de régler.
+addEventListener('keyup', (event) => event.target.closest?.('.shortcut') && event.key === ' ' && event.preventDefault(), true);
 
 let copiedTimer;
 $('copy-invite').addEventListener('click', async () => {

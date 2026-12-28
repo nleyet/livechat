@@ -44,8 +44,9 @@ function showImage(img, url) {
 }
 for (const id of ['avatar', 'tweet-avatar']) $(id).addEventListener('error', (e) => (e.target.hidden = true));
 
-function fillHeader({ author, avatar, text, tweet }) {
+function fillHeader({ author, avatar, origin, text, tweet }) {
   $('author').textContent = author;
+  $('origin').textContent = origin ?? '';
   showImage($('avatar'), avatar);
   $('text').textContent = text ?? '';
   $('text').hidden = !text;
@@ -329,8 +330,21 @@ livechat.on('settings', (next) => {
 });
 livechat.on('play', play);
 livechat.on('stop', stop);
-livechat.on('preview', (visible) => {
-  $('preview').hidden = !visible;
+const NOTICES = {
+  paused: ['M4 2h3v12H4zM9 2h3v12H9z', 'LiveChat en pause'],
+  resumed: ['M4 2l10 6-10 6z', 'LiveChat reprend'],
+};
+livechat.on('banner', (banner) => {
+  $('preview').hidden = banner !== 'place';
+  const notice = NOTICES[banner];
+  $('notice').hidden = !notice;
+  if (!notice) return;
+  $('notice-icon').setAttribute('d', notice[0]);
+  $('notice').querySelector('span').textContent = notice[1];
+});
+livechat.on('viewers', (count) => {
+  $('viewers').hidden = !count;
+  $('viewers').querySelector('b').textContent = count ?? '';
 });
 livechat.on('waiting', (count) => {
   $('waiting').textContent = count ? `${count} en attente` : '';

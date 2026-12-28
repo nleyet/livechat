@@ -163,10 +163,23 @@ function realClick({ x, y }) {
   execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'inherit' });
 }
 
+/** Vraies touches du clavier, par exemple `ctrl+shift+F9`. */
+function realKeys(keys) {
+  if (process.platform !== 'win32') return execFileSync('xdotool', ['key', keys]);
+  const codes = { ctrl: 0x11, shift: 0x10, alt: 0x12, F8: 0x77, F9: 0x78, F10: 0x79 };
+  const list = keys.split('+').map((key) => codes[key]);
+  const events = [...list.map((c) => `[Test.Keys]::keybd_event(${c}, 0, 0, [UIntPtr]::Zero)`), 'Start-Sleep -Milliseconds 60',
+    ...list.reverse().map((c) => `[Test.Keys]::keybd_event(${c}, 0, 2, [UIntPtr]::Zero)`)];
+  const script = `Add-Type -Name Keys -Namespace Test -MemberDefinition '
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
+    ${events.join('\n')}`;
+  execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'inherit' });
+}
+
 /** Photo de l'écran entier (Linux seulement). */
 function screenshot(file) {
   if (process.platform !== 'linux') return;
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-i', process.env.DISPLAY, '-frames:v', '1', file]);
 }
 
-module.exports = { launch, realClick, screenshot, sleep, until };
+module.exports = { launch, realClick, realKeys, screenshot, sleep, until };

@@ -117,6 +117,12 @@ button.primary { border-color: var(--accent); background: var(--accent); color: 
 button.primary:hover:enabled { background: #ffc66f; }
 button.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
 button.link:hover:enabled { background: none; }
+.shortcuts { display: grid; gap: 8px; }
+h3 { font-size: inherit; font-weight: 400; }
+.shortcut { display: flex; align-items: center; gap: 12px; }
+.shortcut span { width: 3.6em; color: var(--muted); }
+.shortcut button:first-of-type { flex: 1; min-width: 0; }
+.shortcut button.choosing { border-color: var(--accent); color: var(--accent); }
 .actions, .row { display: flex; flex-wrap: wrap; gap: 10px; }
 .row input { flex: 1; min-width: 0; }
 form { display: flex; flex-direction: column; gap: 12px; }

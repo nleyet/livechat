@@ -3,7 +3,8 @@
 //! LiveChat n'a pas de serveur : chaque appli garde une balise chez Discord, et
 //! toutes comptent les balises récentes. Une balise est un « emoji d'application »,
 //! que personne ne voit dans Discord et qui ne demande aucune autorisation. Son nom
-//! contient un identifiant tiré au hasard et l'heure du dernier signe de vie.
+//! contient un identifiant tiré au hasard et l'heure du dernier signe de vie. Pendant
+//! une lecture s'y ajoute un code du média, pour compter qui le regarde.
 
 use std::{
     collections::HashSet,
@@ -15,12 +16,20 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, header};
 use serde_json::{Value, json};
 use tokio::{
-    sync::watch,
-    time::{sleep, timeout},
+    sync::{mpsc, watch},
+    time::{Instant, sleep, timeout},
 };
 
 const PREFIX: &str = "livechat_";
 const EVERY: Duration = Duration::from_secs(90);
+/// Pendant une lecture, on veut savoir assez vite qui regarde. À plusieurs, chacun
+/// demande moins souvent : toutes les applis partagent la même limite chez Discord.
+const WATCHING_EVERY: Duration = Duration::from_secs(4);
+const WATCHING_PER_PERSON: Duration = Duration::from_millis(400);
+/// Le temps que les autres applis lancent le même média.
+const SETTLE: Duration = Duration::from_millis(1500);
+const INSTANCE_LENGTH: usize = 8;
+const TAG_LENGTH: u32 = 4;
 const TIMEOUT: Duration = Duration::from_secs(20);
 const LEAVE_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Balises abandonnées effacées à chaque tour, au plus.
@@ -36,23 +45,54 @@ pub struct Access {
     /// Identifiant de cette installation : relancée après un plantage, l'appli
     /// reprend sa balise au lieu de compter double.
     pub instance: String,
+    /// Code du média à l'écran.
+    pub watching: watch::Receiver<Option<String>>,
+}
+
+/// Combien de personnes regardent un média, celle-ci comprise.
+#[derive(Debug)]
+pub struct Viewers {
+    pub tag: String,
+    pub count: usize,
 }
 
 struct Beacon {
     emoji: String,
     instance: String,
+    tag: Option<String>,
     seen: u64,
 }
 
 impl Beacon {
     fn parse(emoji: &Value) -> Option<Self> {
-        let (instance, seen) = emoji["name"].as_str()?.strip_prefix(PREFIX)?.split_once('_')?;
-        Some(Self { emoji: emoji["id"].as_str()?.into(), instance: instance.into(), seen: seen.parse().ok()? })
+        let (who, seen) = emoji["name"].as_str()?.strip_prefix(PREFIX)?.split_once('_')?;
+        // Le code suit l'identifiant sans séparateur : la 2.1 compte ainsi toujours juste.
+        let (instance, tag) = who.split_at_checked(INSTANCE_LENGTH).unwrap_or((who, ""));
+        Some(Self {
+            emoji: emoji["id"].as_str()?.into(),
+            instance: instance.into(),
+            tag: (!tag.is_empty()).then(|| tag.into()),
+            seen: seen.parse().ok()?,
+        })
     }
 }
 
-fn beacon_name(instance: &str, now: u64) -> String {
-    format!("{PREFIX}{instance}_{now}")
+fn beacon_name(instance: &str, tag: Option<&str>, now: u64) -> String {
+    format!("{PREFIX}{instance}{}_{now}", tag.unwrap_or_default())
+}
+
+/// Code court d'un média, le même dans toutes les applis (FNV-1a).
+pub fn tag(key: &str) -> String {
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let digit = |i| char::from_digit(((hash >> 16) / 36_u64.pow(i) % 36) as u32, 36).unwrap_or('0');
+    (0..TAG_LENGTH).map(digit).collect()
+}
+
+/// Combien d'applis regardent `tag`, celle-ci comprise.
+fn count_viewers(beacons: &[Beacon], instance: &str, tag: &str, now: u64, alive: u64) -> usize {
+    let same = |b: &&Beacon| b.instance != instance && b.tag.as_deref() == Some(tag);
+    let others = beacons.iter().filter(same).filter(|b| now.saturating_sub(b.seen) <= alive);
+    others.map(|b| &b.instance).collect::<HashSet<_>>().len() + 1
 }
 
 /// Combien d'applis ont donné signe de vie, celle-ci comprise.
@@ -80,24 +120,60 @@ fn period() -> Duration {
 
 /// Donne signe de vie et compte les autres, sans fin. Un échec attend le tour
 /// suivant et ne gêne ni la connexion ni la lecture.
-pub async fn watch(access: Access, people: watch::Sender<Option<usize>>) {
+pub async fn watch(mut access: Access, people: watch::Sender<Option<usize>>, viewers: mpsc::UnboundedSender<Viewers>) {
     let Ok(client) = Client::builder().timeout(TIMEOUT).build() else { return };
     let every = period();
+    let mut announced = None;
+    let mut no_write_until = None;
     loop {
-        let pause = match beat(&client, &access, every).await {
-            Ok(found) => {
-                people.send_if_modified(|known| std::mem::replace(known, Some(found)) != Some(found));
-                every
-            }
-            Err(pause) => pause.max(every),
-        };
+        let tag = access.watching.borrow_and_update().clone();
         // Un peu de hasard, pour que les applis n'appellent pas toutes ensemble.
-        sleep(pause.mul_f64(rand::random_range(1.0..1.2))).await;
+        let jitter = rand::random_range(1.0..1.2);
+        let found = match beat(&client, &access, tag.as_deref(), every, &mut no_write_until).await {
+            Ok(found) => found,
+            Err(pause) => {
+                let least = if tag.is_some() { WATCHING_EVERY.min(every) } else { every };
+                sleep(pause.max(least).mul_f64(jitter)).await;
+                continue;
+            }
+        };
+        people.send_if_modified(|known| known.replace(found.people) != Some(found.people));
+        // Au premier tour, les autres viennent sans doute juste de commencer aussi.
+        let first = std::mem::replace(&mut announced, tag.clone()) != tag;
+        let pause = match tag {
+            None => every,
+            Some(_) if first => SETTLE,
+            Some(tag) => {
+                let _ = viewers.send(Viewers { tag, count: found.viewers });
+                WATCHING_EVERY.max(WATCHING_PER_PERSON * found.people as u32).min(every)
+            }
+        };
+        tokio::select! {
+            () = sleep(pause.mul_f64(jitter)) => {}
+            changed = access.watching.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                // Laisse passer les changements rapprochés, comme une fin suivie d'un début.
+                sleep(Duration::from_millis(rand::random_range(200..700))).await;
+            }
+        }
     }
 }
 
+struct Count {
+    people: usize,
+    viewers: usize,
+}
+
 /// En cas d'échec, renvoie le temps à attendre au moins.
-async fn beat(client: &Client, access: &Access, every: Duration) -> Result<usize, Duration> {
+async fn beat(
+    client: &Client,
+    access: &Access,
+    tag: Option<&str>,
+    every: Duration,
+    no_write_until: &mut Option<Instant>,
+) -> Result<Count, Duration> {
     let url = format!("{}/v10/applications/{}/emojis", access.api, access.application_id);
     let request = |method: Method, path: &str| {
         client
@@ -113,10 +189,16 @@ async fn beat(client: &Client, access: &Access, every: Duration) -> Result<usize
     let list: Value = response.json().await.map_err(|_| every)?;
     let beacons: Vec<Beacon> = list["items"].as_array().ok_or(every)?.iter().filter_map(Beacon::parse).collect();
 
-    let name = beacon_name(&access.instance, now);
+    let name = beacon_name(&access.instance, tag, now);
     let own = match beacons.iter().find(|b| b.instance == access.instance) {
         Some(own) => {
-            send(request(Method::PATCH, &format!("/{}", own.emoji)).json(&json!({ "name": name }))).await?;
+            // Pendant une lecture on compte souvent, sans réécrire la balise à chaque fois.
+            let outdated = own.tag.as_deref() != tag || now.saturating_sub(own.seen) * 2 >= every.as_secs();
+            if outdated && no_write_until.is_none_or(|until| until <= Instant::now()) {
+                let renamed = send(request(Method::PATCH, &format!("/{}", own.emoji)).json(&json!({ "name": name }))).await;
+                // Écrire est plus limité que lire : on continue de compter en attendant.
+                *no_write_until = renamed.err().map(|pause| Instant::now() + pause);
+            }
             own.emoji.clone()
         }
         None => {
@@ -135,7 +217,10 @@ async fn beat(client: &Client, access: &Access, every: Duration) -> Result<usize
         // Une autre appli l'a peut-être déjà effacée.
         let _ = request(Method::DELETE, &format!("/{}", beacon.emoji)).send().await;
     }
-    Ok(count(&beacons, &access.instance, now, alive))
+    Ok(Count {
+        people: count(&beacons, &access.instance, now, alive),
+        viewers: tag.map_or(0, |tag| count_viewers(&beacons, &access.instance, tag, now, alive)),
+    })
 }
 
 async fn send(request: RequestBuilder) -> Result<Response, Duration> {
@@ -174,8 +259,32 @@ mod tests {
     #[test]
     fn ignore_les_autres_emojis() {
         assert!(beacons(&["LUL", "livechat_", "livechat_logo", "livechat_a_b"]).is_empty());
-        let name = beacon_name(&new_instance(), 1_800_000_000);
-        assert!(name.len() <= 32 && beacons(&[&name]).len() == 1);
+        for tag in [None, Some(tag("1:a:2"))] {
+            let name = beacon_name("0a1b2c3d", tag.as_deref(), 1_800_000_000);
+            let found = beacons(&[&name]);
+            assert!(name.len() <= 32 && found.len() == 1);
+            assert_eq!((found[0].instance.as_str(), &found[0].tag, found[0].seen), ("0a1b2c3d", &tag, 1_800_000_000));
+        }
+    }
+
+    #[test]
+    fn compte_qui_regarde() {
+        let list = beacons(&[
+            "livechat_aaaaaaaamed1_1000", "livechat_bbbbbbbbmed1_950", "livechat_ccccccccmed2_1000",
+            "livechat_dddddddd_1000", "livechat_eeeeeeeemed1_100",
+        ]);
+        assert_eq!(count(&list, "aaaaaaaa", 1000, 271), 4);
+        assert_eq!(count_viewers(&list, "aaaaaaaa", "med1", 1000, 271), 2);
+        assert_eq!(count_viewers(&list, "cccccccc", "med2", 1000, 271), 1);
+        // Pas encore annoncée, mais elle regarde bien.
+        assert_eq!(count_viewers(&list, "dddddddd", "med1", 1000, 271), 3);
+    }
+
+    #[test]
+    fn un_media_garde_le_meme_code() {
+        assert_eq!(tag("1:a:2"), tag("1:a:2"));
+        assert_ne!(tag("1:a:2"), tag("1:a:3"));
+        assert!(tag("1:a:2").len() == 4 && tag("1:a:2").bytes().all(|b| b.is_ascii_alphanumeric()));
     }
 
     #[test]

@@ -25,7 +25,9 @@ Quelqu'un poste une vidéo dans le salon : elle se joue dans un coin de l'écran
 - Les MP3 et autres sons, avec le nom du fichier à la place de l'image.
 - Les messages sans média, si on coche l'option.
 
-Les médias passent un par un, avec le temps restant, une barre de progression et le nombre de médias en attente. Les messages de bots sont toujours ignorés.
+À côté du nom de la personne, une étiquette dit d'où vient le média : Twitter, YouTube, TikTok, Tenor… ou « Envoyé sur Discord » pour un fichier posté directement.
+
+Les médias passent un par un, avec le temps restant, une barre de progression, le nombre de personnes en train de regarder (à côté de l'œil) et le nombre de médias en attente. Les messages de bots sont toujours ignorés.
 
 ## Installer
 
@@ -57,9 +59,10 @@ Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autr
 ## Bon à savoir
 
 - Fermer la fenêtre laisse l'appli tourner. Pour la quitter : clic droit sur l'icône près de l'horloge.
-- Pour passer un média, survolez-le et cliquez sur « Passer », ou faites `Ctrl + Alt + F10`. Partout ailleurs, les clics traversent la vidéo.
+- Pour passer un média, survolez-le et cliquez sur « Passer », ou faites `Ctrl + Alt + F10`. `Ctrl + Alt + F9` met en pause ou relance, avec un petit message à l'écran. Les deux raccourcis se changent dans les réglages ; sous Linux, ce sont `Ctrl + Maj + F10` et `Ctrl + Maj + F9` au départ. Partout ailleurs, les clics traversent la vidéo.
 - Quand rien ne passe, l'appli ferme le moteur qui affiche les vidéos (celui d'Edge, déjà présent dans Windows) et n'utilise presque plus de mémoire.
 - Le statut du bot, dans la liste des membres, et l'onglet Connexion disent combien de personnes ont LiveChat ouvert. Le nombre met une à deux minutes à suivre, un peu plus si un PC s'éteint d'un coup. Les versions avant la 2.1 ne sont pas comptées.
+- Le nombre de personnes en train de regarder arrive deux ou trois secondes après le début, puis suit avec quelques secondes de retard. Seules les versions 2.2 et suivantes comptent.
 - En pause, les médias reçus sont ignorés, pas gardés pour plus tard.
 - Un jeu en plein écran exclusif cache la vidéo. Mettez-le en « fenêtré sans bordure ».
 - Les vidéos YouTube et TikTok s'arrêtent au bout de 10 minutes. Celles dont l'auteur interdit la lecture hors du site sont passées.
@@ -69,7 +72,7 @@ Ceux qui arrivent avec un code ne peuvent ni changer de salon, ni inviter d'autr
 ## Vie privée
 
 - LiveChat n'a pas de serveur : chaque appli parle directement à Discord. La clé du bot est chiffrée sous Windows ; sous Linux, elle est dans un fichier que vous seul pouvez lire.
-- Pour compter les personnes connectées, chaque appli garde chez Discord un emoji réservé au bot, que personne ne voit dans les salons. Son nom contient un identifiant tiré au hasard et l'heure, rien d'autre.
+- Pour compter les personnes connectées, chaque appli garde chez Discord un emoji réservé au bot, que personne ne voit dans les salons. Son nom contient un identifiant tiré au hasard et l'heure, plus un code de quatre caractères pour le média à l'écran. Rien d'autre.
 - Un lien vers un site inconnu n'est jamais ouvert directement : l'appli passe par la copie que Discord en garde.
 - Les liens Twitter, YouTube et TikTok sont chargés depuis ces sites. Quand Twitter refuse de donner un tweet, l'appli le demande à [FxTwitter](https://github.com/FxEmbed/FxEmbed), un service tiers. Les vidéos TikTok viennent de [fxTikTok](https://github.com/okdargy/fxTikTok) et, s'il ne répond pas, du lecteur officiel. Les liens Instagram passent par OGInstagram : si ce service s'arrête, ils ne marcheront plus.
 
@@ -95,7 +98,8 @@ node test/e2e/live.js                  # de vrais liens, contre les vrais sites
 |---|---|
 | `src/core.rs` | Reçoit tout ce qui arrive et décide quoi afficher |
 | `src/discord.rs` | Connexion à Discord |
-| `src/crowd.rs` | Compte les personnes connectées |
+| `src/crowd.rs` | Compte les personnes connectées et celles qui regardent |
+| `src/shortcuts.rs` | Raccourcis clavier |
 | `src/media.rs` | Trouve les médias dans un message |
 | `src/links.rs` | Liens Twitter, YouTube, TikTok et Instagram |
 | `src/overlay.rs` | Fenêtre des médias et bouton « Passer » |

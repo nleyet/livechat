@@ -12,20 +12,22 @@ const OTHER = '300000000000000002';
 
 /** Juste assez de l'API Discord pour connecter discord.js et poster des messages. */
 async function startFakeDiscord(files) {
-  let socketSend = null;
+  // Une fonction d'envoi par appli connectée.
+  const senders = new Set();
   let closeWith = null;
   let sequence = 0;
   let messages = 0;
   // Le dernier statut de chaque session. Comme le vrai Discord, garde celles qui
   // ont coupé sans dire au revoir (code 1000).
   const presences = [];
-  // Emojis d'application, où les applis se comptent. `refuse` imite une limite de débit.
-  const emojis = { items: [], requests: [], refuse: false };
+  // Emojis d'application, où les applis se comptent. `refuse` imite une limite de
+  // débit, et `refuseWrites` la même pour les seules écritures.
+  const emojis = { items: [], requests: [], refuse: false, refuseWrites: false };
 
   function answerEmojis(req, res, body) {
     const id = req.url.split('/emojis/')[1];
     emojis.requests.push({ method: req.method, at: Date.now() });
-    if (emojis.refuse) {
+    if (emojis.refuse || (emojis.refuseWrites && req.method === 'PATCH')) {
       res.writeHead(429, { 'retry-after': '3' });
       return res.end('{"message":"You are being rate limited.","retry_after":3,"global":false}');
     }
@@ -92,14 +94,17 @@ async function startFakeDiscord(files) {
     const dispatch = (t, d) => send({ op: 0, t, s: ++sequence, d });
     const presence = { text: null };
     presences.push(presence);
-    socket.on('close', (code) => code === 1000 && presences.splice(presences.indexOf(presence), 1));
+    socket.on('close', (code) => {
+      senders.delete(dispatch);
+      if (code === 1000) presences.splice(presences.indexOf(presence), 1);
+    });
     send({ op: 10, d: { heartbeat_interval: 40_000 } });
     socket.on('message', (raw) => {
       const { op, d } = JSON.parse(raw);
       if (op === 1) send({ op: 11 });
       if (op === 3) presence.text = d.activities[0].state;
       if (op === 6 || op === 2) {
-        socketSend = dispatch;
+        senders.add(dispatch);
         closeWith = (code) => socket.close(code);
       }
       if (op === 6) dispatch('RESUMED', {});
@@ -125,14 +130,15 @@ async function startFakeDiscord(files) {
 
   function post({ channel = CHANNEL, content = '', attachments = [], embeds = [], id, event = 'MESSAGE_CREATE', ...extra }) {
     const messageId = id ?? String(((BigInt(Date.now()) - 1420070400000n) << 22n) + BigInt(++messages));
-    socketSend(event, {
+    const message = {
       id: messageId, channel_id: channel, guild_id: GUILD, author: USER, content,
       member: { nick: 'Bobby', roles: [], joined_at: '2026-01-01T00:00:00Z', deaf: false, mute: false },
       timestamp: new Date().toISOString(), edited_timestamp: null, tts: false, mention_everyone: false,
       mentions: [], mention_roles: [], pinned: false, type: 0, embeds,
       attachments: attachments.map((a, i) => ({ id: String(i + 1), size: 1, proxy_url: a.url, ...a })),
       ...extra,
-    });
+    };
+    for (const send of senders) send(event, message);
     return messageId;
   }
   return { api: `${origin}/api`, origin, post, emojis, statuses: () => presences.map((p) => p.text), close: () => server.close(), drop: (code) => closeWith(code), GUILD, CHANNEL, OTHER };

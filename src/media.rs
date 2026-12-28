@@ -7,7 +7,10 @@ use serde::Serialize;
 use serde_json::Value;
 use url::Url;
 
-use crate::links::{self, Link};
+use crate::{
+    crowd,
+    links::{self, Link},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -38,6 +41,12 @@ pub struct Item {
     pub id: u64,
     #[serde(skip)]
     pub message_id: String,
+    /// Code du média, le même chez tout le monde : sert à compter qui le regarde.
+    #[serde(skip)]
+    pub tag: Option<String>,
+    /// D'où vient le média.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     pub author: String,
     pub avatar: Option<String>,
     pub text: String,
@@ -86,6 +95,9 @@ static EXTENSION: LazyLock<Regex> = LazyLock::new(|| regex(r"\.\w+$"));
 /// salon révélerait l'adresse IP de tout le monde à un site inconnu.
 const DIRECT_HOSTS: [&str; 5] = ["cdn.discordapp.com", "media.discordapp.net", "tenor.com", "giphy.com", "klipy.com"];
 
+/// Origine d'un fichier posté tel quel dans le salon.
+pub const SENT: &str = "Envoyé sur Discord";
+
 fn is_direct(value: &str) -> bool {
     let Ok(url) = Url::parse(value) else { return false };
     let host = url.host_str().unwrap_or_default();
@@ -117,6 +129,22 @@ fn display_name(file: &Value) -> String {
     let Some(title) = file["title"].as_str().filter(|t| !t.is_empty()) else { return name.into() };
     let extension = EXTENSION.find(name).map_or("", |m| m.as_str());
     if title.to_lowercase().ends_with(&extension.to_lowercase()) { title.into() } else { format!("{title}{extension}") }
+}
+
+/// Nom du site d'un aperçu, montré à côté de l'auteur.
+fn site_name(embed: &Value) -> Option<String> {
+    let url = Url::parse(embed["url"].as_str()?).ok()?;
+    let host = url.host_str()?;
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let is = |site: &str| host.strip_suffix(site).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
+    let known = [
+        ("tenor.com", "Tenor"),
+        ("giphy.com", "Giphy"),
+        ("klipy.com", "Klipy"),
+        ("discordapp.com", "Discord"),
+        ("discordapp.net", "Discord"),
+    ];
+    Some(known.iter().find(|(site, _)| is(site)).map_or(host, |(_, name)| *name).to_owned())
 }
 
 fn embed_sources(media: &Value) -> Vec<String> {
@@ -193,19 +221,28 @@ pub fn extract(message: &Value, text: &str) -> Vec<Found> {
     let mut found = Vec::new();
     let mut add = |key: String, item: Item, link: Option<Link>, may_embed: bool| {
         let key = format!("{message_id}:{key}");
+        let item = Item { tag: Some(crowd::tag(&key)), ..item };
         found.push(Found { key, item, link, may_embed });
     };
 
+    let file_item = |kind, url: &str, file| Item {
+        kind,
+        sources: vec![url.into()],
+        name: Some(display_name(file)),
+        origin: Some(SENT.into()),
+        ..base.clone()
+    };
     let mut count = 0;
     for file in list("attachments") {
         if let (Some(kind), Some(url)) = (kind_of_attachment(file), file["url"].as_str()) {
             let key = format!("a:{}", file["id"].as_str().unwrap_or(url));
-            add(key, Item { kind, sources: vec![url.into()], name: Some(display_name(file)), ..base.clone() }, None, false);
+            add(key, file_item(kind, url, file), None, false);
             count += 1;
         }
     }
     for link in links::find(content) {
-        add(format!("l:{}", link.key()), base.clone(), Some(link), false);
+        let item = Item { origin: Some(link.site().into()), ..base.clone() };
+        add(format!("l:{}", link.key()), item, Some(link), false);
         count += 1;
     }
     for embed in list("embeds") {
@@ -215,7 +252,7 @@ pub fn extract(message: &Value, text: &str) -> Vec<Found> {
         }
         if let Some((kind, sources)) = from_embed(embed) {
             let key = format!("e:{}", if url.is_empty() { &sources[0] } else { url });
-            add(key, Item { kind, sources, ..base.clone() }, None, false);
+            add(key, Item { kind, sources, origin: site_name(embed), ..base.clone() }, None, false);
             count += 1;
         }
     }
@@ -253,6 +290,8 @@ mod tests {
         assert_eq!(items.iter().map(|f| f.item.kind).collect::<Vec<_>>(), [Kind::Video, Kind::Image, Kind::Video]);
         assert_eq!(items[0].item.author, "Bobby");
         assert_eq!(items[0].item.text, "regarde :kek:");
+        assert_eq!(items[0].item.origin.as_deref(), Some(SENT));
+        assert_ne!(items[0].item.tag, items[1].item.tag);
     }
 
     #[test]
@@ -270,6 +309,7 @@ mod tests {
             "url": "https://media.tenor.com/x.mp4", "proxy_url": "https://images-ext-1.discordapp.net/x.mp4" } }]);
         let items = found("https://tenor.com/view/x", json!([]), embeds);
         assert_eq!(items[0].item.kind, Kind::Loop);
+        assert_eq!(items[0].item.origin.as_deref(), Some("Tenor"));
         assert_eq!(items[0].item.sources, ["https://images-ext-1.discordapp.net/x.mp4", "https://media.tenor.com/x.mp4"]);
     }
 
@@ -284,12 +324,23 @@ mod tests {
     }
 
     #[test]
+    fn donne_le_site_d_un_apercu() {
+        let site = |url: &str| site_name(&json!({ "url": url }));
+        assert_eq!(site("https://media.tenor.com/x.gif").as_deref(), Some("Tenor"));
+        assert_eq!(site("https://cdn.discordapp.com/x.mp4").as_deref(), Some("Discord"));
+        assert_eq!(site("https://www.streamable.com/x").as_deref(), Some("streamable.com"));
+        assert_eq!(site("https://pastenor.com/x").as_deref(), Some("pastenor.com"));
+        assert_eq!(site(""), None);
+    }
+
+    #[test]
     fn un_lien_connu_ne_passe_qu_une_fois() {
         let url = "https://x.com/bob/status/123";
         let embeds = json!([{ "type": "rich", "url": url, "video": { "url": url, "proxy_url": "https://images-ext-1.discordapp.net/v" } }]);
         let items = found(&format!("mdr {url}"), json!([]), embeds);
         assert_eq!(items.len(), 1);
         assert_eq!((items[0].key.as_str(), items[0].item.text.as_str()), ("1:l:twitter:123", "mdr"));
+        assert_eq!(items[0].item.origin.as_deref(), Some("Twitter"));
     }
 
     #[test]

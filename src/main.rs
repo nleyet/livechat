@@ -11,6 +11,7 @@ mod placement;
 mod queue;
 mod secret;
 mod settings_window;
+mod shortcuts;
 mod system;
 #[cfg(feature = "test-port")]
 mod test_port;
@@ -21,10 +22,10 @@ use std::{path::PathBuf, time::Duration};
 
 use serde_json::Value;
 use tauri::{Manager, RunEvent, State, WindowEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::ShortcutState;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::core::{Core, Message, Options, SKIP_SHORTCUT, Sender};
+use crate::core::{Core, Message, Options, Sender};
 
 /// Donne `window.livechat` aux pages.
 pub const BRIDGE: &str = include_str!("../ui/bridge.js");
@@ -81,9 +82,9 @@ fn main() {
 
     let (sender, messages) = mpsc::unbounded_channel::<Message>();
     let shortcut = tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _, event| {
+        .with_handler(|app, shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                core::send(app, Message::Skip);
+                core::send(app, Message::Shortcut(*shortcut));
             }
         })
         .build();
@@ -100,9 +101,6 @@ fn main() {
         .setup(move |app| {
             let config = config::Config::load(data_folder(app).join("config.json"));
             tray::create(app.handle())?;
-            if let Err(error) = app.global_shortcut().register(SKIP_SHORTCUT) {
-                eprintln!("Raccourci : {error}"); // déjà pris par une autre appli
-            }
             #[cfg(feature = "test-port")]
             test_port::start(app.handle().clone());
             Core::start(app.handle().clone(), config, options(), sender, messages);

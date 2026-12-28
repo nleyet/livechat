@@ -10,9 +10,10 @@
 </head>
 <body>
 <div id="preview" hidden>Les médias s'affichent ici</div>
+<div id="notice" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path id="notice-icon"/></svg><span></span></div>
 <article id="card" hidden>
   <header id="header">
-    <div class="who"><img id="avatar" alt=""><b id="author"></b></div>
+    <div class="who"><img id="avatar" alt=""><b id="author"></b><span id="origin"></span></div>
     <p id="text"></p>
     <div id="tweet">
       <div class="who"><img id="tweet-avatar" alt=""><b id="tweet-name"></b><span id="tweet-handle"></span></div>
@@ -21,7 +22,7 @@
   </header>
   <div id="media"></div>
   <button id="skip" tabindex="-1">Passer</button>
-  <footer id="footer"><span id="left"></span><div id="track"><div id="progress"></div></div><span id="waiting"></span></footer>
+  <footer id="footer"><span id="left"></span><div id="track"><div id="progress"></div></div><span id="viewers" hidden><svg viewBox="0 0 16 16" role="img" aria-label="En train de regarder"><path d="M8 3C4.4 3 1.6 5.2.4 8c1.2 2.8 4 5 7.6 5s6.4-2.2 7.6-5C14.4 5.2 11.6 3 8 3Zm0 8.3a3.3 3.3 0 1 1 0-6.6 3.3 3.3 0 0 1 0 6.6Zm0-1.6a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z"/></svg><b></b></span><span id="waiting"></span></footer>
 </article>
 <script src="embeds.js"></script>
 <script src="overlay.js"></script>
